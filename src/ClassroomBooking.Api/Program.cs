@@ -4,10 +4,10 @@ using ClassroomBooking.Classrooms;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule;
+using ClassroomBooking.Schedule.Data;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.EntityFrameworkCore;
-using ClassroomBooking.Schedule.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 

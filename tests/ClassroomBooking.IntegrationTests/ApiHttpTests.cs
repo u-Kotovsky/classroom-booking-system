@@ -15,7 +15,7 @@ public class ApiHttpTests
     [Fact]
     public async Task GetClassrooms_ReturnsSeededRooms()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
 
         var rooms = await client.GetFromJsonAsync<List<ClassroomDto>>("/api/classrooms");
@@ -27,7 +27,7 @@ public class ApiHttpTests
     [Fact]
     public async Task CreateAndApproveBooking_ReturnsApprovedStatus()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
         var booking = await CreateBookingAsync(client);
 
@@ -45,7 +45,7 @@ public class ApiHttpTests
     [Fact]
     public async Task CreateBooking_WhenSlotBusy_ReturnsConflictWithErrorCode()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
         var booking = await CreateBookingAsync(client);
         await client.PostAsJsonAsync(
@@ -66,7 +66,7 @@ public class ApiHttpTests
     [Fact]
     public async Task GetBooking_WhenMissing_ReturnsNotFound()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
 
         var response = await client.GetAsync($"/api/bookings/{Guid.NewGuid()}");
@@ -77,7 +77,7 @@ public class ApiHttpTests
     [Fact]
     public async Task OpenApiDocument_IsPublished()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
 
         var response = await client.GetAsync("/openapi/v1.json");

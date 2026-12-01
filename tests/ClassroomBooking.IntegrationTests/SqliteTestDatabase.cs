@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClassroomBooking.IntegrationTests;
@@ -6,11 +5,11 @@ namespace ClassroomBooking.IntegrationTests;
 internal sealed class SqliteTestDatabase<TContext> : IDisposable
     where TContext : DbContext
 {
-    private readonly SqliteConnection _connection;
+    private readonly string _databasePath;
 
-    private SqliteTestDatabase(SqliteConnection connection, IDbContextFactory<TContext> factory)
+    private SqliteTestDatabase(string databasePath, IDbContextFactory<TContext> factory)
     {
-        _connection = connection;
+        _databasePath = databasePath;
         Factory = factory;
     }
 
@@ -18,11 +17,9 @@ internal sealed class SqliteTestDatabase<TContext> : IDisposable
 
     public static SqliteTestDatabase<TContext> Create(Func<DbContextOptions<TContext>, TContext> creator)
     {
-        var connection = new SqliteConnection("DataSource=:memory:");
-        connection.Open();
-
+        var databasePath = Path.Combine(Path.GetTempPath(), $"cb-test-{Guid.NewGuid():N}.db");
         var options = new DbContextOptionsBuilder<TContext>()
-            .UseSqlite(connection)
+            .UseSqlite($"Data Source={databasePath};Pooling=False")
             .Options;
 
         using (var context = creator(options))
@@ -30,12 +27,20 @@ internal sealed class SqliteTestDatabase<TContext> : IDisposable
             context.Database.Migrate();
         }
 
-        return new SqliteTestDatabase<TContext>(connection, new SharedConnectionFactory(options, creator));
+        return new SqliteTestDatabase<TContext>(databasePath, new SharedConnectionFactory(options, creator));
     }
 
     public void Dispose()
     {
-        _connection.Dispose();
+        foreach (var suffix in new[] { string.Empty, "-journal", "-wal", "-shm" })
+        {
+            var path = _databasePath + suffix;
+
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
     }
 
     private sealed class SharedConnectionFactory : IDbContextFactory<TContext>
