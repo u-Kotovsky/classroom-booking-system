@@ -1,128 +1,136 @@
-using System.Collections.Concurrent;
+using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ClassroomBooking.Classrooms;
 
 public sealed class ClassroomService : IClassroomService
 {
-    private readonly ConcurrentDictionary<Guid, ClassroomDto> _classrooms = new();
+    private readonly IDbContextFactory<ClassroomsDbContext> _contextFactory;
     private readonly ILogger<ClassroomService> _logger;
 
-    public ClassroomService(ILogger<ClassroomService> logger)
+    public ClassroomService(
+        IDbContextFactory<ClassroomsDbContext> contextFactory,
+        ILogger<ClassroomService> logger)
     {
+        _contextFactory = contextFactory;
         _logger = logger;
-        Seed(
-            new ClassroomDto(Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f"), "А-101", "Корпус А", 30, "Лекционная", ClassroomStatuses.Available),
-            new ClassroomDto(Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40"), "А-205", "Корпус А", 15, "Семинарная", ClassroomStatuses.Available),
-            new ClassroomDto(Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41"), "Б-310", "Корпус Б", 20, "Компьютерный класс", ClassroomStatuses.Available),
-            new ClassroomDto(Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42"), "Б-102", "Корпус Б", 25, "Лабораторная", ClassroomStatuses.Maintenance));
     }
 
-    public Task<IReadOnlyList<ClassroomDto>> GetClassroomsAsync(
+    public async Task<IReadOnlyList<ClassroomDto>> GetClassroomsAsync(
         ClassroomFilter? filter = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var query = _classrooms.Values.AsEnumerable();
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var query = context.Classrooms.AsNoTracking();
 
         if (filter is not null)
         {
             if (!string.IsNullOrWhiteSpace(filter.Building))
             {
-                query = query.Where(c => c.Building == filter.Building);
+                query = query.Where(item => item.Building == filter.Building);
             }
 
             if (!string.IsNullOrWhiteSpace(filter.Type))
             {
-                query = query.Where(c => c.Type == filter.Type);
+                query = query.Where(item => item.Type == filter.Type);
             }
 
             if (filter.MinCapacity is int minCapacity)
             {
-                query = query.Where(c => c.Capacity >= minCapacity);
+                query = query.Where(item => item.Capacity >= minCapacity);
             }
 
             if (!string.IsNullOrWhiteSpace(filter.Status))
             {
-                query = query.Where(c => c.Status == filter.Status);
+                query = query.Where(item => item.Status == filter.Status);
             }
         }
 
-        IReadOnlyList<ClassroomDto> result = query
-            .OrderBy(c => c.Building)
-            .ThenBy(c => c.Name)
-            .ToList();
+        var items = await query
+            .OrderBy(item => item.Building)
+            .ThenBy(item => item.Name)
+            .ToListAsync(cancellationToken);
 
-        return Task.FromResult(result);
+        return items.Select(item => item.ToDto()).ToList();
     }
 
-    public Task<ClassroomDto?> GetClassroomAsync(
+    public async Task<ClassroomDto?> GetClassroomAsync(
         Guid classroomId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_classrooms.TryGetValue(classroomId, out var classroom) ? classroom : null);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var item = await context.Classrooms
+            .AsNoTracking()
+            .FirstOrDefaultAsync(classroom => classroom.Id == classroomId, cancellationToken);
+
+        return item?.ToDto();
     }
 
-    public Task<ClassroomDto> CreateClassroomAsync(
+    public async Task<ClassroomDto> CreateClassroomAsync(
         CreateClassroomRequest request,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Validate(request.Name, request.Building, request.Capacity, request.Type);
 
-        var classroom = new ClassroomDto(
-            Guid.NewGuid(),
-            request.Name.Trim(),
-            request.Building.Trim(),
-            request.Capacity,
-            request.Type.Trim(),
-            ClassroomStatuses.Available);
+        var entity = new ClassroomEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = request.Name.Trim(),
+            Building = request.Building.Trim(),
+            Capacity = request.Capacity,
+            Type = request.Type.Trim(),
+            Status = ClassroomStatuses.Available
+        };
 
-        _classrooms[classroom.Id] = classroom;
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        context.Classrooms.Add(entity);
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Classroom created: {Operation} {Result} ClassroomId={ClassroomId} Name={Name} Capacity={Capacity}",
-            "CreateClassroom", "Success", classroom.Id, classroom.Name, classroom.Capacity);
+            "CreateClassroom", "Success", entity.Id, entity.Name, entity.Capacity);
 
-        return Task.FromResult(classroom);
+        return entity.ToDto();
     }
 
-    public Task<ClassroomDto> UpdateClassroomAsync(
+    public async Task<ClassroomDto> UpdateClassroomAsync(
         Guid classroomId,
         UpdateClassroomRequest request,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var existing = GetRequired(classroomId);
         Validate(request.Name, request.Building, request.Capacity, request.Type);
 
-        var updated = existing with
-        {
-            Name = request.Name.Trim(),
-            Building = request.Building.Trim(),
-            Capacity = request.Capacity,
-            Type = request.Type.Trim()
-        };
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await FindRequiredAsync(context, classroomId, "UpdateClassroom", cancellationToken);
 
-        _classrooms[classroomId] = updated;
+        entity.Name = request.Name.Trim();
+        entity.Building = request.Building.Trim();
+        entity.Capacity = request.Capacity;
+        entity.Type = request.Type.Trim();
+
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Classroom updated: {Operation} {Result} ClassroomId={ClassroomId}",
             "UpdateClassroom", "Success", classroomId);
 
-        return Task.FromResult(updated);
+        return entity.ToDto();
     }
 
-    public Task<ClassroomDto> SetClassroomStatusAsync(
+    public async Task<ClassroomDto> SetClassroomStatusAsync(
         Guid classroomId,
         string status,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var existing = GetRequired(classroomId);
 
         if (!ClassroomStatuses.IsValid(status))
         {
@@ -132,26 +140,36 @@ public sealed class ClassroomService : IClassroomService
             throw new ContractOperationException(ErrorCodes.InvalidClassroomStatus);
         }
 
-        var updated = existing with { Status = status };
-        _classrooms[classroomId] = updated;
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await FindRequiredAsync(context, classroomId, "SetClassroomStatus", cancellationToken);
+
+        entity.Status = status;
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Classroom status changed: {Operation} {Result} ClassroomId={ClassroomId} Status={Status}",
             "SetClassroomStatus", "Success", classroomId, status);
 
-        return Task.FromResult(updated);
+        return entity.ToDto();
     }
 
-    private ClassroomDto GetRequired(Guid classroomId)
+    private async Task<ClassroomEntity> FindRequiredAsync(
+        ClassroomsDbContext context,
+        Guid classroomId,
+        string operation,
+        CancellationToken cancellationToken)
     {
-        if (_classrooms.TryGetValue(classroomId, out var classroom))
+        var entity = await context.Classrooms
+            .FirstOrDefaultAsync(classroom => classroom.Id == classroomId, cancellationToken);
+
+        if (entity is not null)
         {
-            return classroom;
+            return entity;
         }
 
         _logger.LogWarning(
             "Classroom lookup rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
-            "GetClassroom", "Rejected", classroomId, ErrorCodes.ClassroomNotFound);
+            operation, "Rejected", classroomId, ErrorCodes.ClassroomNotFound);
         throw new ContractOperationException(ErrorCodes.ClassroomNotFound);
     }
 
@@ -163,14 +181,6 @@ public sealed class ClassroomService : IClassroomService
             capacity <= 0)
         {
             throw new ContractOperationException(ErrorCodes.InvalidRequest);
-        }
-    }
-
-    private void Seed(params ClassroomDto[] classrooms)
-    {
-        foreach (var classroom in classrooms)
-        {
-            _classrooms[classroom.Id] = classroom;
         }
     }
 }
