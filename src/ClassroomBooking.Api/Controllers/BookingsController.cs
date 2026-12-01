@@ -1,5 +1,4 @@
 using ClassroomBooking.Contracts;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ClassroomBooking.Api.Controllers;
@@ -20,16 +19,33 @@ public sealed class BookingsController : ControllerBase
         CreateBookingRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var booking = await _bookingService.CreateBookingAsync(request, cancellationToken);
+        var booking = await _bookingService.CreateBookingAsync(request, cancellationToken);
+        return Created($"/api/bookings/{booking.Id}", booking);
+    }
 
-            return Created($"/api/bookings/{booking.Id}", booking);
-        }
-        catch (ContractOperationException ex)
-        {
-            return StatusCode(MapStatus(ex.ErrorCode), new { error = ex.ErrorCode });
-        }
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<BookingDto>>> GetAll(CancellationToken cancellationToken)
+    {
+        var bookings = await _bookingService.GetAllBookingsAsync(cancellationToken);
+        return Ok(bookings);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<BookingDto>> GetById(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var booking = await _bookingService.GetBookingAsync(id, cancellationToken);
+        return Ok(booking);
+    }
+
+    [HttpGet("user/{userId:guid}")]
+    public async Task<ActionResult<IReadOnlyList<BookingDto>>> GetByUser(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var bookings = await _bookingService.GetUserBookingsAsync(userId, cancellationToken);
+        return Ok(bookings);
     }
 
     [HttpPost("{id:guid}/approve")]
@@ -38,18 +54,20 @@ public sealed class BookingsController : ControllerBase
         ApproveBookingRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var approveRequest = request with { BookingId = id };
+        var approveRequest = request with { BookingId = id };
+        var booking = await _bookingService.ApproveBookingAsync(approveRequest, cancellationToken);
+        return Ok(booking);
+    }
 
-            var booking = await _bookingService.ApproveBookingAsync(approveRequest, cancellationToken);
-
-            return Ok(booking);
-        }
-        catch (ContractOperationException ex)
-        {
-            return StatusCode(MapStatus(ex.ErrorCode), new { error = ex.ErrorCode });
-        }
+    [HttpPost("{id:guid}/reject")]
+    public async Task<ActionResult<BookingDto>> Reject(
+        Guid id,
+        RejectBookingRequest request,
+        CancellationToken cancellationToken)
+    {
+        var rejectRequest = request with { BookingId = id };
+        var booking = await _bookingService.RejectBookingAsync(rejectRequest, cancellationToken);
+        return Ok(booking);
     }
 
     [HttpPost("{id:guid}/cancel")]
@@ -59,35 +77,7 @@ public sealed class BookingsController : ControllerBase
         [FromQuery] bool isAdmin,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var booking = await _bookingService.CancelBookingAsync(
-                id,
-                userId,
-                isAdmin,
-                cancellationToken);
-
-            return Ok(booking);
-        }
-        catch (ContractOperationException ex)
-        {
-            return StatusCode(MapStatus(ex.ErrorCode), new { error = ex.ErrorCode });
-        }
-    }
-
-    private static int MapStatus(string errorCode)
-    {
-        return errorCode switch
-        {
-            "SCHEDULE_CONFLICT" => StatusCodes.Status409Conflict,
-            "SLOT_ALREADY_RESERVED" => StatusCodes.Status409Conflict,
-            "SLOT_NOT_RESERVED" => StatusCodes.Status409Conflict,
-            "BOOKING_NOT_FOUND" => StatusCodes.Status404NotFound,
-            "CLASSROOM_NOT_FOUND" => StatusCodes.Status404NotFound,
-            "INVALID_TIME_INTERVAL" => StatusCodes.Status400BadRequest,
-            "INVALID_BOOKING_STATUS" => StatusCodes.Status400BadRequest,
-            "FORBIDDEN" => StatusCodes.Status403Forbidden,
-            _ => StatusCodes.Status400BadRequest
-        };
+        var booking = await _bookingService.CancelBookingAsync(id, userId, isAdmin, cancellationToken);
+        return Ok(booking);
     }
 }
