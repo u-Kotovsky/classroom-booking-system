@@ -74,7 +74,7 @@ public class BookingScheduleIntegrationTests
 
         await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
 
-        var cancelled = await context.Bookings.CancelBookingAsync(booking.Id, booking.UserId, isAdmin: false);
+        var cancelled = await context.Bookings.CancelBookingAsync(booking.Id, AdminId, isAdmin: true);
         var availability = await context.Schedule.CheckAvailabilityAsync(
             new CheckAvailabilityRequest(ClassroomId, start, end));
 

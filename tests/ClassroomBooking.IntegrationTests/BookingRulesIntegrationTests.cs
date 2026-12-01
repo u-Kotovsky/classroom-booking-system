@@ -154,6 +154,21 @@ public class BookingRulesIntegrationTests
         Assert.Equal(1, results.Count(success => success));
     }
 
+    [Fact]
+    public async Task CancelBooking_WhenApprovedByOwner_ThrowsInvalidBookingStatus()
+    {
+        using var context = new IntegrationTestContext();
+
+        var booking = await CreateBookingAsync(context, RoomId);
+        await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
+
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            context.Bookings.CancelBookingAsync(booking.Id, StudentId, isAdmin: false));
+
+        Assert.Equal(ErrorCodes.InvalidBookingStatus, exception.ErrorCode);
+        Assert.True(context.HasLog(LogLevel.Warning, "CancelBooking", "Rejected", ErrorCodes.InvalidBookingStatus));
+    }
+
     private static Task<BookingDto> CreateBookingAsync(IntegrationTestContext context, Guid classroomId)
     {
         var start = DateTime.UtcNow.AddHours(1);

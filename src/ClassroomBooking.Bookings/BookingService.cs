@@ -196,6 +196,18 @@ public sealed class BookingService : IBookingService
             return entity.ToDto();
         }
 
+        if (entity.Status == BookingStatuses.Rejected)
+        {
+            LogBookingRejection("CancelBooking", bookingId, userId, ErrorCodes.InvalidBookingStatus);
+            throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+        }
+
+        if (entity.Status == BookingStatuses.Approved && !isAdmin)
+        {
+            LogBookingRejection("CancelBooking", bookingId, userId, ErrorCodes.InvalidBookingStatus);
+            throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+        }
+
         if (entity.Status == BookingStatuses.Approved)
         {
             var releaseResult = await _releaseService.ReleaseSlotAsync(
