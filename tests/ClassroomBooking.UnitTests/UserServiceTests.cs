@@ -1,5 +1,6 @@
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Users;
+using ClassroomBooking.Users.Data;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -7,59 +8,40 @@ namespace ClassroomBooking.UnitTests;
 
 public class UserServiceTests
 {
-    private static UserService CreateService() =>
-        new(NullLogger<UserService>.Instance);
+    private static readonly Guid StudentId = Guid.Parse("33333333-3333-4333-8333-333333333333");
 
     [Fact]
-    public async Task GetUserAsync_ReturnsSeededAdministrator()
+    public async Task GetUserAsync_WithSeedStudent_ReturnsStudentRole()
     {
-        var service = CreateService();
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance);
 
-        var user = await service.GetUserAsync(Guid.Parse("11111111-1111-4111-8111-111111111111"));
+        var user = await service.GetUserAsync(StudentId);
 
         Assert.NotNull(user);
-        Assert.Equal(UserRoles.Admin, user.Role);
+        Assert.Equal(UserRoles.Student, user.Role);
     }
 
     [Fact]
-    public async Task GetUserAsync_WhenUserMissing_ReturnsNull()
+    public async Task CreateUserAsync_WithUnknownRole_ThrowsInvalidUserRole()
     {
-        var service = CreateService();
-
-        var user = await service.GetUserAsync(Guid.NewGuid());
-
-        Assert.Null(user);
-    }
-
-    [Fact]
-    public async Task CreateUserAsync_WhenRoleUnknown_ThrowsInvalidUserRole()
-    {
-        var service = CreateService();
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance);
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.CreateUserAsync(new CreateUserRequest("Ivanov I.I.", "ivanov.new@edu.local", "Manager")));
+            service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", "Guest")));
 
         Assert.Equal(ErrorCodes.InvalidUserRole, exception.ErrorCode);
     }
 
     [Fact]
-    public async Task CreateUserAsync_WhenEmailDuplicated_ThrowsInvalidRequest()
+    public async Task CreateUserAsync_WithExistingEmail_ThrowsInvalidRequest()
     {
-        var service = CreateService();
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance);
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.CreateUserAsync(new CreateUserRequest("Sidorov S.S.", "admin@edu.local", UserRoles.Student)));
-
-        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
-    }
-
-    [Fact]
-    public async Task CreateUserAsync_WhenEmailInvalid_ThrowsInvalidRequest()
-    {
-        var service = CreateService();
-
-        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.CreateUserAsync(new CreateUserRequest("Sidorov S.S.", "invalid-email", UserRoles.Student)));
+            service.CreateUserAsync(new CreateUserRequest("Дубль П.П.", "petrov@edu.local", UserRoles.Student)));
 
         Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
     }

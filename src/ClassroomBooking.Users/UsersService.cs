@@ -1,37 +1,49 @@
-using System.Collections.Concurrent;
 using ClassroomBooking.Contracts;
+using ClassroomBooking.Users.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ClassroomBooking.Users;
 
 public sealed class UserService : IUserService
 {
-    private readonly ConcurrentDictionary<Guid, UserDto> _users = new();
+    private readonly IDbContextFactory<UsersDbContext> _contextFactory;
     private readonly ILogger<UserService> _logger;
 
-    public UserService(ILogger<UserService> logger)
+    public UserService(
+        IDbContextFactory<UsersDbContext> contextFactory,
+        ILogger<UserService> logger)
     {
+        _contextFactory = contextFactory;
         _logger = logger;
-        Seed(
-            new UserDto(Guid.Parse("11111111-1111-4111-8111-111111111111"), "Администратор системы", "admin@edu.local", UserRoles.Admin),
-            new UserDto(Guid.Parse("22222222-2222-4222-8222-222222222222"), "Иванов И.И.", "ivanov@edu.local", UserRoles.Teacher),
-            new UserDto(Guid.Parse("33333333-3333-4333-8333-333333333333"), "Петров П.П.", "petrov@edu.local", UserRoles.Student));
     }
 
-    public Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<UserDto> result = _users.Values.OrderBy(u => u.FullName).ToList();
-        return Task.FromResult(result);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var items = await context.Users
+            .AsNoTracking()
+            .OrderBy(user => user.FullName)
+            .ToListAsync(cancellationToken);
+
+        return items.Select(user => user.ToDto()).ToList();
     }
 
-    public Task<UserDto?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<UserDto?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_users.TryGetValue(userId, out var user) ? user : null);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var item = await context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(user => user.Id == userId, cancellationToken);
+
+        return item?.ToDto();
     }
 
-    public Task<UserDto> CreateUserAsync(
+    public async Task<UserDto> CreateUserAsync(
         CreateUserRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -50,30 +62,50 @@ public sealed class UserService : IUserService
         }
 
         var email = request.Email.Trim();
+        var normalized = email.ToLowerInvariant();
 
-        if (_users.Values.Any(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)))
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var exists = await context.Users
+            .AnyAsync(user => user.Email.ToLower() == normalized, cancellationToken);
+
+        if (exists)
         {
-            _logger.LogWarning(
-                "User registration rejected: {Operation} {Result} ErrorCode={ErrorCode}",
-                "CreateUser", "Rejected", ErrorCodes.InvalidRequest);
+            LogRejection(ErrorCodes.InvalidRequest);
             throw new ContractOperationException(ErrorCodes.InvalidRequest);
         }
 
-        var user = new UserDto(Guid.NewGuid(), request.FullName.Trim(), email, request.Role);
-        _users[user.Id] = user;
+        var entity = new UserEntity
+        {
+            Id = Guid.NewGuid(),
+            FullName = request.FullName.Trim(),
+            Email = email,
+            Role = request.Role
+        };
+
+        context.Users.Add(entity);
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            LogRejection(ErrorCodes.InvalidRequest);
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
 
         _logger.LogInformation(
             "User created: {Operation} {Result} UserId={UserId} Role={Role}",
-            "CreateUser", "Success", user.Id, user.Role);
+            "CreateUser", "Success", entity.Id, entity.Role);
 
-        return Task.FromResult(user);
+        return entity.ToDto();
     }
 
-    private void Seed(params UserDto[] users)
+    private void LogRejection(string errorCode)
     {
-        foreach (var user in users)
-        {
-            _users[user.Id] = user;
-        }
+        _logger.LogWarning(
+            "User registration rejected: {Operation} {Result} ErrorCode={ErrorCode}",
+            "CreateUser", "Rejected", errorCode);
     }
 }
