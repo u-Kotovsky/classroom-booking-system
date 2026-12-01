@@ -7,6 +7,7 @@ using ClassroomBooking.Schedule;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.EntityFrameworkCore;
+using ClassroomBooking.Schedule.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +29,9 @@ builder.Services.AddDbContextFactory<ClassroomsDbContext>(options =>
 builder.Services.AddDbContextFactory<UsersDbContext>(options =>
     options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Users")));
 
+builder.Services.AddDbContextFactory<ScheduleDbContext>(options =>
+    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Schedule")));
+
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<IScheduleConflictService>(sp => sp.GetRequiredService<ScheduleService>());
 builder.Services.AddSingleton<IScheduleReservationService>(sp => sp.GetRequiredService<ScheduleService>());
@@ -42,6 +46,7 @@ var app = builder.Build();
 
 await MigrateAsync<ClassroomsDbContext>(app.Services);
 await MigrateAsync<UsersDbContext>(app.Services);
+await MigrateAsync<ScheduleDbContext>(app.Services);
 
 app.MapOpenApi();
 app.MapControllers();
