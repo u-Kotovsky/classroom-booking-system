@@ -676,3 +676,99 @@ public sealed class ContractOperationException : Exception
     }
 }
 ```
+
+---
+
+## 15. Контракты, добавленные при разработке приложения
+
+### 15.1. Дополнительные модели
+
+```csharp
+public record ClassroomFilter(string? Building = null, string? Type = null, int? MinCapacity = null, string? Status = null);
+public record CreateClassroomRequest(string Name, string Building, int Capacity, string Type);
+public record UpdateClassroomRequest(string Name, string Building, int Capacity, string Type);
+public record UpdateClassroomStatusRequest(string Status);
+public record CreateUserRequest(string FullName, string Email, string Role);
+public record RejectBookingRequest(Guid BookingId, Guid AdminId);
+```
+
+### 15.2. Интерфейсы модулей
+
+```csharp
+public interface IClassroomService
+{
+    Task<IReadOnlyList<ClassroomDto>> GetClassroomsAsync(ClassroomFilter? filter = null, CancellationToken cancellationToken = default);
+    Task<ClassroomDto?> GetClassroomAsync(Guid classroomId, CancellationToken cancellationToken = default);
+    Task<ClassroomDto> CreateClassroomAsync(CreateClassroomRequest request, CancellationToken cancellationToken = default);
+    Task<ClassroomDto> UpdateClassroomAsync(Guid classroomId, UpdateClassroomRequest request, CancellationToken cancellationToken = default);
+    Task<ClassroomDto> SetClassroomStatusAsync(Guid classroomId, string status, CancellationToken cancellationToken = default);
+}
+
+public interface IUserService
+{
+    Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default);
+    Task<UserDto?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
+}
+
+public interface IScheduleQueryService
+{
+    Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(Guid classroomId, DateTime? rangeStart = null, DateTime? rangeEnd = null, CancellationToken cancellationToken = default);
+}
+```
+
+### 15.3. Расширение контракта бронирования
+
+В `IBookingService` добавлены операции чтения и отклонения:
+
+```csharp
+Task<BookingDto> GetBookingAsync(Guid bookingId, CancellationToken cancellationToken = default);
+Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(Guid userId, CancellationToken cancellationToken = default);
+Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(CancellationToken cancellationToken = default);
+Task<BookingDto> RejectBookingAsync(RejectBookingRequest request, CancellationToken cancellationToken = default);
+```
+
+### 15.4. Коды ошибок и HTTP-ответы
+
+Единый обработчик `ContractOperationExceptionFilter` возвращает `ProblemDetails` с полем `errorCode`.
+
+| Код | HTTP | Причина |
+|---|---|---|
+| `INVALID_TIME_INTERVAL` | 400 | Конец интервала не позже начала |
+| `INVALID_REQUEST` | 400 | Пустые поля, `Guid.Empty`, интервал в прошлом, дубль e-mail |
+| `INVALID_BOOKING_STATUS` | 400 | Операция недопустима для текущего статуса заявки |
+| `INVALID_CLASSROOM_STATUS` | 400 | Неизвестное состояние аудитории |
+| `INVALID_USER_ROLE` | 400 | Неизвестная роль |
+| `FORBIDDEN` | 403 | Отмена чужой заявки без роли Admin |
+| `BOOKING_NOT_FOUND` | 404 | Заявка не найдена |
+| `CLASSROOM_NOT_FOUND` | 404 | Аудитория не найдена |
+| `USER_NOT_FOUND` | 404 | Пользователь не найден |
+| `SCHEDULE_CONFLICT` | 409 | Пересечение интервалов |
+| `SLOT_ALREADY_RESERVED` | 409 | Слот занят другой заявкой |
+| `SLOT_NOT_RESERVED` | 409 | Слот не принадлежит заявке |
+| `CLASSROOM_UNAVAILABLE` | 409 | Аудитория недоступна |
+| неизвестный код, `INTERNAL_ERROR` | 500 | Системная ошибка, журнал уровня Error |
+
+### 15.5. Реализованные точки входа
+
+| Метод | Адрес | Назначение |
+|---|---|---|
+| `GET` | `/api/classrooms` | Каталог с фильтрами `building`, `type`, `minCapacity`, `status` |
+| `GET` | `/api/classrooms/{id}` | Информация об аудитории |
+| `GET` | `/api/classrooms/{id}/schedule` | Расписание занятости (`from`, `to`) |
+| `POST` | `/api/classrooms` | Добавление аудитории |
+| `PUT` | `/api/classrooms/{id}` | Изменение информации об аудитории |
+| `PATCH` | `/api/classrooms/{id}/status` | Изменение состояния аудитории |
+| `GET` | `/api/users` | Список пользователей |
+| `GET` | `/api/users/{id}` | Данные пользователя |
+| `POST` | `/api/users` | Регистрация пользователя |
+| `POST` | `/api/bookings` | Создание заявки |
+| `GET` | `/api/bookings` | Все заявки |
+| `GET` | `/api/bookings/{id}` | Заявка по идентификатору |
+| `GET` | `/api/bookings/user/{userId}` | История заявок пользователя |
+| `POST` | `/api/bookings/{id}/approve` | Подтверждение заявки |
+| `POST` | `/api/bookings/{id}/reject` | Отклонение заявки |
+| `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
+| `GET` | `/openapi/v1.json` | Документ OpenAPI |
+
+Аутентификация не реализована: `isAdmin` и `AdminId` пока передаются клиентом (риск зафиксирован в отчёте этапа 5, §9).

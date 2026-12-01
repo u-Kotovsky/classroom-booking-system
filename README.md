@@ -96,3 +96,34 @@ classroom-booking-system/
  ├── README.md
  └── ClassroomBooking.slnx
 ```
+
+## API
+
+Документ OpenAPI: `http://localhost:5286/openapi/v1.json`.
+Полный перечень точек входа и кодов ошибок — `docs/contracts.md` §15.
+
+Начальные данные (создаются при запуске):
+
+| Объект | Идентификатор |
+|---|---|
+| Аудитория А-101 | `a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f` |
+| Аудитория Б-102 (на обслуживании) | `a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42` |
+| Администратор | `11111111-1111-4111-8111-111111111111` |
+| Преподаватель | `22222222-2222-4222-8222-222222222222` |
+| Студент | `33333333-3333-4333-8333-333333333333` |
+
+Пример создания заявки:
+
+```powershell
+$body = @{
+    userId      = '33333333-3333-4333-8333-333333333333'
+    classroomId = 'a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f'
+    startTime   = (Get-Date).ToUniversalTime().AddHours(1).ToString('o')
+    endTime     = (Get-Date).ToUniversalTime().AddHours(2).ToString('o')
+    purpose     = 'Lesson'
+} | ConvertTo-Json
+
+Invoke-RestMethod 'http://localhost:5286/api/bookings' -Method Post -Body $body -ContentType 'application/json'
+```
+
+Хранение данных — в памяти (ADR-003), при перезапуске заявки и слоты сбрасываются.
