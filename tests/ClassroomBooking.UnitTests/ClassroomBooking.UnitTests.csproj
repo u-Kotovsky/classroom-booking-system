@@ -20,7 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\ClassroomBooking.Contracts\ClassroomBooking.Contracts.csproj" />
     <ProjectReference Include="..\..\src\ClassroomBooking.Schedule\ClassroomBooking.Schedule.csproj" />
+    <ProjectReference Include="..\..\src\ClassroomBooking.Classrooms\ClassroomBooking.Classrooms.csproj" />
+    <ProjectReference Include="..\..\src\ClassroomBooking.Users\ClassroomBooking.Users.csproj" />
   </ItemGroup>
 
 </Project>
