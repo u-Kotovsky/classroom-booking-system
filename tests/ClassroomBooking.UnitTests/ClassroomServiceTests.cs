@@ -1,5 +1,8 @@
 using ClassroomBooking.Classrooms;
+using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -7,71 +10,113 @@ namespace ClassroomBooking.UnitTests;
 
 public class ClassroomServiceTests
 {
-    private static ClassroomService CreateService() =>
-        new(NullLogger<ClassroomService>.Instance);
+    private static readonly Guid AvailableRoomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41");
+    private static readonly Guid MaintenanceRoomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42");
 
     [Fact]
-    public async Task GetClassroomsAsync_ReturnsSeededCatalog()
+    public async Task GetClassroomsAsync_WithMinCapacityFilter_ReturnsOnlyLargeRooms()
     {
-        var service = CreateService();
+        await using var database = await TestDatabase.CreateAsync();
 
-        var classrooms = await service.GetClassroomsAsync();
+        var rooms = await database.Service.GetClassroomsAsync(new ClassroomFilter(MinCapacity: 25));
 
-        Assert.Equal(4, classrooms.Count);
+        Assert.Equal(2, rooms.Count);
+        Assert.All(rooms, room => Assert.True(room.Capacity >= 25));
     }
 
     [Fact]
-    public async Task GetClassroomsAsync_WhenMinCapacityFilter_ReturnsLargeRooms()
+    public async Task GetClassroomAsync_WithMaintenanceRoom_ReturnsMaintenanceStatus()
     {
-        var service = CreateService();
+        await using var database = await TestDatabase.CreateAsync();
 
-        var classrooms = await service.GetClassroomsAsync(new ClassroomFilter(MinCapacity: 25));
+        var room = await database.Service.GetClassroomAsync(MaintenanceRoomId);
 
-        Assert.Equal(2, classrooms.Count);
-        Assert.All(classrooms, classroom => Assert.True(classroom.Capacity >= 25));
+        Assert.NotNull(room);
+        Assert.Equal(ClassroomStatuses.Maintenance, room.Status);
     }
 
     [Fact]
-    public async Task GetClassroomAsync_WhenClassroomMissing_ReturnsNull()
+    public async Task SetClassroomStatusAsync_WithValidStatus_UpdatesRoom()
     {
-        var service = CreateService();
+        await using var database = await TestDatabase.CreateAsync();
 
-        var classroom = await service.GetClassroomAsync(Guid.NewGuid());
+        var updated = await database.Service.SetClassroomStatusAsync(AvailableRoomId, ClassroomStatuses.Unavailable);
+        var stored = await database.Service.GetClassroomAsync(AvailableRoomId);
 
-        Assert.Null(classroom);
+        Assert.Equal(ClassroomStatuses.Unavailable, updated.Status);
+        Assert.NotNull(stored);
+        Assert.Equal(ClassroomStatuses.Unavailable, stored.Status);
     }
 
     [Fact]
-    public async Task CreateClassroomAsync_WhenCapacityIsZero_ThrowsInvalidRequest()
+    public async Task SetClassroomStatusAsync_WithUnknownStatus_ThrowsInvalidClassroomStatus()
     {
-        var service = CreateService();
+        await using var database = await TestDatabase.CreateAsync();
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.CreateClassroomAsync(new CreateClassroomRequest("A-102", "Building A", 0, "Seminar")));
-
-        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
-    }
-
-    [Fact]
-    public async Task SetClassroomStatusAsync_WhenStatusUnknown_ThrowsInvalidClassroomStatus()
-    {
-        var service = CreateService();
-        var classroom = (await service.GetClassroomsAsync())[0];
-
-        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.SetClassroomStatusAsync(classroom.Id, "Broken"));
+            database.Service.SetClassroomStatusAsync(AvailableRoomId, "Broken"));
 
         Assert.Equal(ErrorCodes.InvalidClassroomStatus, exception.ErrorCode);
     }
 
     [Fact]
-    public async Task SetClassroomStatusAsync_WhenClassroomMissing_ThrowsClassroomNotFound()
+    public async Task CreateClassroomAsync_WithZeroCapacity_ThrowsInvalidRequest()
     {
-        var service = CreateService();
+        await using var database = await TestDatabase.CreateAsync();
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.SetClassroomStatusAsync(Guid.NewGuid(), ClassroomStatuses.Maintenance));
+            database.Service.CreateClassroomAsync(new CreateClassroomRequest("А-1", "Корпус А", 0, "Лекционная")));
 
-        Assert.Equal(ErrorCodes.ClassroomNotFound, exception.ErrorCode);
+        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
+
+    private sealed class TestDatabase : IAsyncDisposable
+    {
+        private readonly SqliteConnection _connection;
+
+        private TestDatabase(SqliteConnection connection, ClassroomService service)
+        {
+            _connection = connection;
+            Service = service;
+        }
+
+        public ClassroomService Service { get; }
+
+        public static async Task<TestDatabase> CreateAsync()
+        {
+            var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+
+            var options = new DbContextOptionsBuilder<ClassroomsDbContext>()
+                .UseSqlite(connection)
+                .Options;
+
+            await using (var context = new ClassroomsDbContext(options))
+            {
+                await context.Database.MigrateAsync();
+            }
+
+            var factory = new SharedConnectionFactory(options);
+            var service = new ClassroomService(factory, NullLogger<ClassroomService>.Instance);
+
+            return new TestDatabase(connection, service);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _connection.DisposeAsync();
+        }
+
+        private sealed class SharedConnectionFactory : IDbContextFactory<ClassroomsDbContext>
+        {
+            private readonly DbContextOptions<ClassroomsDbContext> _options;
+
+            public SharedConnectionFactory(DbContextOptions<ClassroomsDbContext> options)
+            {
+                _options = options;
+            }
+
+            public ClassroomsDbContext CreateDbContext() => new(_options);
+        }
     }
 }

@@ -1,8 +1,11 @@
 using ClassroomBooking.Bookings;
 using ClassroomBooking.Classrooms;
+using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule;
 using ClassroomBooking.Users;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -171,6 +174,8 @@ public class BookingRulesIntegrationTests
 
     private sealed class TestContext : IDisposable
     {
+        private readonly SqliteConnection _connection;
+
         public TestContext()
         {
             Provider = new CapturingLoggerProvider();
@@ -178,7 +183,18 @@ public class BookingRulesIntegrationTests
             LoggerFactory.AddProvider(Provider);
 
             Schedule = new ScheduleService(LoggerFactory.CreateLogger<ScheduleService>());
-            Classrooms = new ClassroomService(LoggerFactory.CreateLogger<ClassroomService>());
+
+            _connection = new SqliteConnection("DataSource=:memory:");
+            _connection.Open();
+            var options = new DbContextOptionsBuilder<ClassroomsDbContext>()
+                .UseSqlite(_connection)
+                .Options;
+            using (var context = new ClassroomsDbContext(options))
+            {
+                context.Database.Migrate();
+            }
+            var factory = new SharedConnectionFactory(options);
+            Classrooms = new ClassroomService(factory, LoggerFactory.CreateLogger<ClassroomService>());
             Users = new UserService(LoggerFactory.CreateLogger<UserService>());
             Bookings = new BookingService(
                 Schedule,
@@ -204,6 +220,17 @@ public class BookingRulesIntegrationTests
         public void Dispose()
         {
             LoggerFactory.Dispose();
+            _connection.Dispose();
         }
+    }
+
+    private sealed class SharedConnectionFactory : IDbContextFactory<ClassroomsDbContext>
+    {
+        private readonly DbContextOptions<ClassroomsDbContext> _options;
+        public SharedConnectionFactory(DbContextOptions<ClassroomsDbContext> options)
+        {
+            _options = options;
+        }
+        public ClassroomsDbContext CreateDbContext() => new(_options);
     }
 }

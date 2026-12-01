@@ -4,9 +4,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using ClassroomBooking.Bookings;
 using ClassroomBooking.Classrooms;
+using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule;
 using ClassroomBooking.Users;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -118,9 +121,19 @@ public class BookingScheduleIntegrationTests
         var provider = new CapturingLoggerProvider();
         var loggerFactory = new LoggerFactory();
         loggerFactory.AddProvider(provider);
-
         var scheduleService = new ScheduleService(loggerFactory.CreateLogger<ScheduleService>());
-        var classroomService = new ClassroomService(loggerFactory.CreateLogger<ClassroomService>());
+
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var options = new DbContextOptionsBuilder<ClassroomsDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        using (var context = new ClassroomsDbContext(options))
+        {
+            context.Database.Migrate();
+        }
+        var factory = new SharedConnectionFactory(options);
+        var classroomService = new ClassroomService(factory, loggerFactory.CreateLogger<ClassroomService>());
         var userService = new UserService(loggerFactory.CreateLogger<UserService>());
 
         var bookingService = new BookingService(
@@ -137,7 +150,8 @@ public class BookingScheduleIntegrationTests
             userService,
             bookingService,
             provider,
-            loggerFactory);
+            loggerFactory,
+            connection);
     }
 
     private static bool HasLog(
@@ -161,13 +175,16 @@ public class BookingScheduleIntegrationTests
 
     private sealed class TestContext : IDisposable
     {
+        private readonly SqliteConnection _connection;
+
         public TestContext(
             ScheduleService scheduleService,
             ClassroomService classroomService,
             UserService userService,
             BookingService bookingService,
             CapturingLoggerProvider provider,
-            LoggerFactory loggerFactory)
+            LoggerFactory loggerFactory,
+            SqliteConnection connection)
         {
             ScheduleService = scheduleService;
             ClassroomService = classroomService;
@@ -175,6 +192,7 @@ public class BookingScheduleIntegrationTests
             BookingService = bookingService;
             Provider = provider;
             LoggerFactory = loggerFactory;
+            _connection = connection;
         }
 
         public ScheduleService ScheduleService { get; }
@@ -192,6 +210,16 @@ public class BookingScheduleIntegrationTests
         public void Dispose()
         {
             LoggerFactory.Dispose();
+            _connection.Dispose();
         }
+    }
+    private sealed class SharedConnectionFactory : IDbContextFactory<ClassroomsDbContext>
+    {
+        private readonly DbContextOptions<ClassroomsDbContext> _options;
+        public SharedConnectionFactory(DbContextOptions<ClassroomsDbContext> options)
+        {
+            _options = options;
+        }
+        public ClassroomsDbContext CreateDbContext() => new(_options);
     }
 }
