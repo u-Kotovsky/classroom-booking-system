@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using ClassroomBooking.Bookings;
+using ClassroomBooking.Classrooms;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule;
+using ClassroomBooking.Users;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -12,14 +14,18 @@ namespace ClassroomBooking.IntegrationTests;
 
 public class BookingScheduleIntegrationTests
 {
+    private static readonly Guid ClassroomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f");
+    private static readonly Guid StudentId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+    private static readonly Guid AdminId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+
     [Fact]
     public async Task CreateBooking_WhenSlotFree_ReturnsPendingAndLogsSuccess()
     {
         using var context = CreateContext();
 
         var request = new CreateBookingRequest(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
+            StudentId,
+            ClassroomId,
             DateTime.UtcNow,
             DateTime.UtcNow.AddHours(1),
             "Учебное занятие");
@@ -35,26 +41,20 @@ public class BookingScheduleIntegrationTests
     {
         using var context = CreateContext();
 
-        var classroomId = Guid.NewGuid();
         var startTime = DateTime.UtcNow;
         var endTime = startTime.AddHours(1);
 
         var firstBooking = await context.BookingService.CreateBookingAsync(
-            new CreateBookingRequest(
-                Guid.NewGuid(),
-                classroomId,
-                startTime,
-                endTime,
-                "Первое занятие"));
+            new CreateBookingRequest(StudentId, ClassroomId, startTime, endTime, "Первое занятие"));
 
         await context.BookingService.ApproveBookingAsync(
-            new ApproveBookingRequest(firstBooking.Id, Guid.NewGuid()));
+            new ApproveBookingRequest(firstBooking.Id, AdminId));
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
             context.BookingService.CreateBookingAsync(
                 new CreateBookingRequest(
-                    Guid.NewGuid(),
-                    classroomId,
+                    StudentId,
+                    ClassroomId,
                     startTime.AddMinutes(30),
                     endTime.AddMinutes(30),
                     "Второе занятие")));
@@ -71,14 +71,14 @@ public class BookingScheduleIntegrationTests
 
         var booking = await context.BookingService.CreateBookingAsync(
             new CreateBookingRequest(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
+                StudentId,
+                ClassroomId,
                 DateTime.UtcNow,
                 DateTime.UtcNow.AddHours(1),
                 "Лабораторная работа"));
 
         var approved = await context.BookingService.ApproveBookingAsync(
-            new ApproveBookingRequest(booking.Id, Guid.NewGuid()));
+            new ApproveBookingRequest(booking.Id, AdminId));
 
         Assert.Equal("Approved", approved.Status);
         Assert.True(HasLog(context.Provider, LogLevel.Information, "ReserveSlot", "Success"));
@@ -90,20 +90,14 @@ public class BookingScheduleIntegrationTests
     {
         using var context = CreateContext();
 
-        var classroomId = Guid.NewGuid();
         var startTime = DateTime.UtcNow;
         var endTime = startTime.AddHours(1);
 
         var booking = await context.BookingService.CreateBookingAsync(
-            new CreateBookingRequest(
-                Guid.NewGuid(),
-                classroomId,
-                startTime,
-                endTime,
-                "Семинар"));
+            new CreateBookingRequest(StudentId, ClassroomId, startTime, endTime, "Семинар"));
 
         await context.BookingService.ApproveBookingAsync(
-            new ApproveBookingRequest(booking.Id, Guid.NewGuid()));
+            new ApproveBookingRequest(booking.Id, AdminId));
 
         var cancelled = await context.BookingService.CancelBookingAsync(
             booking.Id,
@@ -111,7 +105,7 @@ public class BookingScheduleIntegrationTests
             isAdmin: false);
 
         var availability = await context.ScheduleService.CheckAvailabilityAsync(
-            new CheckAvailabilityRequest(classroomId, startTime, endTime));
+            new CheckAvailabilityRequest(ClassroomId, startTime, endTime));
 
         Assert.Equal("Cancelled", cancelled.Status);
         Assert.True(availability.IsAvailable);
@@ -126,13 +120,24 @@ public class BookingScheduleIntegrationTests
         loggerFactory.AddProvider(provider);
 
         var scheduleService = new ScheduleService(loggerFactory.CreateLogger<ScheduleService>());
+        var classroomService = new ClassroomService(loggerFactory.CreateLogger<ClassroomService>());
+        var userService = new UserService(loggerFactory.CreateLogger<UserService>());
+
         var bookingService = new BookingService(
             scheduleService,
             scheduleService,
             scheduleService,
+            classroomService,
+            userService,
             loggerFactory.CreateLogger<BookingService>());
 
-        return new TestContext(scheduleService, bookingService, provider, loggerFactory);
+        return new TestContext(
+            scheduleService,
+            classroomService,
+            userService,
+            bookingService,
+            provider,
+            loggerFactory);
     }
 
     private static bool HasLog(
@@ -158,19 +163,30 @@ public class BookingScheduleIntegrationTests
     {
         public TestContext(
             ScheduleService scheduleService,
+            ClassroomService classroomService,
+            UserService userService,
             BookingService bookingService,
             CapturingLoggerProvider provider,
             LoggerFactory loggerFactory)
         {
             ScheduleService = scheduleService;
+            ClassroomService = classroomService;
+            UserService = userService;
             BookingService = bookingService;
             Provider = provider;
             LoggerFactory = loggerFactory;
         }
 
         public ScheduleService ScheduleService { get; }
+
+        public ClassroomService ClassroomService { get; }
+
+        public UserService UserService { get; }
+
         public BookingService BookingService { get; }
+
         public CapturingLoggerProvider Provider { get; }
+
         public LoggerFactory LoggerFactory { get; }
 
         public void Dispose()

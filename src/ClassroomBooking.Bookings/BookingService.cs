@@ -10,17 +10,23 @@ public sealed class BookingService : IBookingService
     private readonly IScheduleConflictService _conflictService;
     private readonly IScheduleReservationService _reservationService;
     private readonly IScheduleReleaseService _releaseService;
+    private readonly IClassroomService _classroomService;
+    private readonly IUserService _userService;
     private readonly ILogger<BookingService> _logger;
 
     public BookingService(
         IScheduleConflictService conflictService,
         IScheduleReservationService reservationService,
         IScheduleReleaseService releaseService,
+        IClassroomService classroomService,
+        IUserService userService,
         ILogger<BookingService> logger)
     {
         _conflictService = conflictService;
         _reservationService = reservationService;
         _releaseService = releaseService;
+        _classroomService = classroomService;
+        _userService = userService;
         _logger = logger;
     }
 
@@ -34,6 +40,30 @@ public sealed class BookingService : IBookingService
         {
             LogCreateRejection(request, ErrorCodes.InvalidTimeInterval);
             throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
+        }
+
+        ValidateRequest(request);
+
+        var user = await _userService.GetUserAsync(request.UserId, cancellationToken);
+
+        if (user is null)
+        {
+            LogCreateRejection(request, ErrorCodes.UserNotFound);
+            throw new ContractOperationException(ErrorCodes.UserNotFound);
+        }
+
+        var classroom = await _classroomService.GetClassroomAsync(request.ClassroomId, cancellationToken);
+
+        if (classroom is null)
+        {
+            LogCreateRejection(request, ErrorCodes.ClassroomNotFound);
+            throw new ContractOperationException(ErrorCodes.ClassroomNotFound);
+        }
+
+        if (classroom.Status != ClassroomStatuses.Available)
+        {
+            LogCreateRejection(request, ErrorCodes.ClassroomUnavailable);
+            throw new ContractOperationException(ErrorCodes.ClassroomUnavailable);
         }
 
         var availability = await _conflictService.CheckAvailabilityAsync(
@@ -53,7 +83,7 @@ public sealed class BookingService : IBookingService
             request.ClassroomId,
             request.StartTime,
             request.EndTime,
-            request.Purpose,
+            request.Purpose.Trim(),
             BookingStatuses.Pending);
 
         _bookings[booking.Id] = booking;
@@ -255,6 +285,20 @@ public sealed class BookingService : IBookingService
             request.StartTime,
             request.EndTime,
             errorCode);
+    }
+
+    private static void ValidateRequest(CreateBookingRequest request)
+    {
+        // Допуск 5 минут: заявка «с текущего момента» не считается прошедшей.
+        var earliestStart = DateTime.UtcNow.AddMinutes(-5);
+
+        if (request.UserId == Guid.Empty ||
+            request.ClassroomId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Purpose) ||
+            request.StartTime < earliestStart)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
     }
 
     private void LogBookingRejection(string operation, Guid bookingId, Guid actorId, string errorCode)
