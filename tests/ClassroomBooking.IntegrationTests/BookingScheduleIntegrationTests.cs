@@ -54,8 +54,10 @@ public class BookingScheduleIntegrationTests
             new CreateBookingRequest(StudentId, ClassroomId, start, start.AddHours(1), "Лабораторная работа"));
 
         var approved = await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
+        var stored = await context.Bookings.GetBookingAsync(booking.Id);
 
         Assert.Equal(BookingStatuses.Approved, approved.Status);
+        Assert.Equal(BookingStatuses.Approved, stored.Status);
         Assert.True(context.HasLog(LogLevel.Information, "ReserveSlot", "Success"));
         Assert.True(context.HasLog(LogLevel.Information, "ApproveBooking", "Success"));
     }

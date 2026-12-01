@@ -56,8 +56,10 @@ public class BookingRulesIntegrationTests
         var booking = await CreateBookingAsync(context, RoomId);
 
         var rejected = await context.Bookings.RejectBookingAsync(new RejectBookingRequest(booking.Id, AdminId));
+        var stored = await context.Bookings.GetBookingAsync(booking.Id);
 
         Assert.Equal(BookingStatuses.Rejected, rejected.Status);
+        Assert.Equal(BookingStatuses.Rejected, stored.Status);
         Assert.True(context.HasLog(LogLevel.Information, "RejectBooking", "Success"));
     }
 
@@ -96,6 +98,19 @@ public class BookingRulesIntegrationTests
                 new CreateBookingRequest(StudentId, RoomId, start, start.AddHours(1), "   ")));
 
         Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task GetUserBookingsAsync_ReturnsOnlyOwnBookings()
+    {
+        using var context = new IntegrationTestContext();
+        var booking = await CreateBookingAsync(context, RoomId);
+
+        var own = await context.Bookings.GetUserBookingsAsync(StudentId);
+        var other = await context.Bookings.GetUserBookingsAsync(TeacherId);
+
+        Assert.Contains(own, item => item.Id == booking.Id);
+        Assert.Empty(other);
     }
 
     [Fact]

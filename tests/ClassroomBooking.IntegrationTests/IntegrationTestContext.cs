@@ -1,4 +1,5 @@
 using ClassroomBooking.Bookings;
+using ClassroomBooking.Bookings.Data;
 using ClassroomBooking.Classrooms;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Schedule;
@@ -14,21 +15,32 @@ internal sealed class IntegrationTestContext : IDisposable
     private readonly SqliteTestDatabase<ScheduleDbContext> _scheduleDatabase;
     private readonly SqliteTestDatabase<ClassroomsDbContext> _classroomsDatabase;
     private readonly SqliteTestDatabase<UsersDbContext> _usersDatabase;
+    private readonly SqliteTestDatabase<BookingsDbContext> _bookingsDatabase;
 
     public IntegrationTestContext()
     {
         Provider = new CapturingLoggerProvider();
-        LoggerFactory = new LoggerFactory();
-        LoggerFactory.AddProvider(Provider);
+
+        LoggerFactory = new LoggerFactory(
+            new ILoggerProvider[] { Provider },
+            new LoggerFilterOptions
+            {
+                Rules =
+                {
+                    new LoggerFilterRule(null, "Microsoft.EntityFrameworkCore", LogLevel.Warning, null)
+                }
+            });
 
         _scheduleDatabase = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
         _classroomsDatabase = SqliteTestDatabase<ClassroomsDbContext>.Create(options => new ClassroomsDbContext(options));
         _usersDatabase = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        _bookingsDatabase = SqliteTestDatabase<BookingsDbContext>.Create(options => new BookingsDbContext(options));
 
         Schedule = new ScheduleService(_scheduleDatabase.Factory, LoggerFactory.CreateLogger<ScheduleService>());
         Classrooms = new ClassroomService(_classroomsDatabase.Factory, LoggerFactory.CreateLogger<ClassroomService>());
         Users = new UserService(_usersDatabase.Factory, LoggerFactory.CreateLogger<UserService>());
         Bookings = new BookingService(
+            _bookingsDatabase.Factory,
             Schedule,
             Schedule,
             Schedule,
@@ -60,6 +72,7 @@ internal sealed class IntegrationTestContext : IDisposable
 
     public void Dispose()
     {
+        _bookingsDatabase.Dispose();
         _usersDatabase.Dispose();
         _classroomsDatabase.Dispose();
         _scheduleDatabase.Dispose();

@@ -1,12 +1,13 @@
-using System.Collections.Concurrent;
+using ClassroomBooking.Bookings.Data;
 using ClassroomBooking.Contracts;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ClassroomBooking.Bookings;
 
 public sealed class BookingService : IBookingService
 {
-    private readonly ConcurrentDictionary<Guid, BookingDto> _bookings = new();
+    private readonly IDbContextFactory<BookingsDbContext> _contextFactory;
     private readonly IScheduleConflictService _conflictService;
     private readonly IScheduleReservationService _reservationService;
     private readonly IScheduleReleaseService _releaseService;
@@ -15,6 +16,7 @@ public sealed class BookingService : IBookingService
     private readonly ILogger<BookingService> _logger;
 
     public BookingService(
+        IDbContextFactory<BookingsDbContext> contextFactory,
         IScheduleConflictService conflictService,
         IScheduleReservationService reservationService,
         IScheduleReleaseService releaseService,
@@ -22,6 +24,7 @@ public sealed class BookingService : IBookingService
         IUserService userService,
         ILogger<BookingService> logger)
     {
+        _contextFactory = contextFactory;
         _conflictService = conflictService;
         _reservationService = reservationService;
         _releaseService = releaseService;
@@ -77,28 +80,32 @@ public sealed class BookingService : IBookingService
             throw new ContractOperationException(errorCode);
         }
 
-        var booking = new BookingDto(
-            Guid.NewGuid(),
-            request.UserId,
-            request.ClassroomId,
-            request.StartTime,
-            request.EndTime,
-            request.Purpose.Trim(),
-            BookingStatuses.Pending);
+        var entity = new BookingEntity
+        {
+            Id = Guid.NewGuid(),
+            UserId = request.UserId,
+            ClassroomId = request.ClassroomId,
+            StartTime = request.StartTime,
+            EndTime = request.EndTime,
+            Purpose = request.Purpose.Trim(),
+            Status = BookingStatuses.Pending
+        };
 
-        _bookings[booking.Id] = booking;
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        context.Bookings.Add(entity);
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Booking created: {Operation} {Result} BookingId={BookingId} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
             "CreateBooking",
             "Success",
-            booking.Id,
-            booking.UserId,
-            booking.ClassroomId,
-            booking.StartTime,
-            booking.EndTime);
+            entity.Id,
+            entity.UserId,
+            entity.ClassroomId,
+            entity.StartTime,
+            entity.EndTime);
 
-        return booking;
+        return entity.ToDto();
     }
 
     public async Task<BookingDto> ApproveBookingAsync(
@@ -107,62 +114,64 @@ public sealed class BookingService : IBookingService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var booking = GetRequiredBooking(request.BookingId, "ApproveBooking", request.AdminId);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await FindRequiredAsync(context, request.BookingId, "ApproveBooking", request.AdminId, cancellationToken);
 
-        if (booking.Status != BookingStatuses.Pending)
+        if (entity.Status != BookingStatuses.Pending)
         {
-            LogBookingRejection("ApproveBooking", booking.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
+            LogBookingRejection("ApproveBooking", entity.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
             throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
         }
 
         await _reservationService.ReserveSlotAsync(
-            new ReserveSlotRequest(booking.Id, booking.ClassroomId, booking.StartTime, booking.EndTime),
+            new ReserveSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime),
             cancellationToken);
 
-        var approved = booking with { Status = BookingStatuses.Approved };
-        _bookings[approved.Id] = approved;
+        entity.Status = BookingStatuses.Approved;
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Booking approved: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
             "ApproveBooking",
             "Success",
-            approved.Id,
+            entity.Id,
             request.AdminId,
-            approved.ClassroomId,
-            approved.StartTime,
-            approved.EndTime);
+            entity.ClassroomId,
+            entity.StartTime,
+            entity.EndTime);
 
-        return approved;
+        return entity.ToDto();
     }
 
-    public Task<BookingDto> RejectBookingAsync(
+    public async Task<BookingDto> RejectBookingAsync(
         RejectBookingRequest request,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var booking = GetRequiredBooking(request.BookingId, "RejectBooking", request.AdminId);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await FindRequiredAsync(context, request.BookingId, "RejectBooking", request.AdminId, cancellationToken);
 
-        if (booking.Status != BookingStatuses.Pending)
+        if (entity.Status != BookingStatuses.Pending)
         {
-            LogBookingRejection("RejectBooking", booking.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
+            LogBookingRejection("RejectBooking", entity.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
             throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
         }
 
-        var rejected = booking with { Status = BookingStatuses.Rejected };
-        _bookings[rejected.Id] = rejected;
+        entity.Status = BookingStatuses.Rejected;
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Booking rejected: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
             "RejectBooking",
             "Success",
-            rejected.Id,
+            entity.Id,
             request.AdminId,
-            rejected.ClassroomId,
-            rejected.StartTime,
-            rejected.EndTime);
+            entity.ClassroomId,
+            entity.StartTime,
+            entity.EndTime);
 
-        return Task.FromResult(rejected);
+        return entity.ToDto();
     }
 
     public async Task<BookingDto> CancelBookingAsync(
@@ -173,23 +182,24 @@ public sealed class BookingService : IBookingService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var booking = GetRequiredBooking(bookingId, "CancelBooking", userId);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await FindRequiredAsync(context, bookingId, "CancelBooking", userId, cancellationToken);
 
-        if (!isAdmin && booking.UserId != userId)
+        if (!isAdmin && entity.UserId != userId)
         {
             LogBookingRejection("CancelBooking", bookingId, userId, ErrorCodes.Forbidden);
             throw new ContractOperationException(ErrorCodes.Forbidden);
         }
 
-        if (booking.Status == BookingStatuses.Cancelled)
+        if (entity.Status == BookingStatuses.Cancelled)
         {
-            return booking;
+            return entity.ToDto();
         }
 
-        if (booking.Status == BookingStatuses.Approved)
+        if (entity.Status == BookingStatuses.Approved)
         {
             var releaseResult = await _releaseService.ReleaseSlotAsync(
-                new ReleaseSlotRequest(booking.Id, booking.ClassroomId, booking.StartTime, booking.EndTime),
+                new ReleaseSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime),
                 cancellationToken);
 
             if (!releaseResult.Success && releaseResult.ErrorCode != ErrorCodes.SlotNotReserved)
@@ -200,78 +210,108 @@ public sealed class BookingService : IBookingService
             }
         }
 
-        var cancelled = booking with { Status = BookingStatuses.Cancelled };
-        _bookings[cancelled.Id] = cancelled;
+        entity.Status = BookingStatuses.Cancelled;
+        await context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Booking cancelled: {Operation} {Result} BookingId={BookingId} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
             "CancelBooking",
             "Success",
-            cancelled.Id,
+            entity.Id,
             userId,
-            cancelled.ClassroomId,
-            cancelled.StartTime,
-            cancelled.EndTime);
+            entity.ClassroomId,
+            entity.StartTime,
+            entity.EndTime);
 
-        return cancelled;
+        return entity.ToDto();
     }
 
-    public Task<BookingDto> GetBookingAsync(
+    public async Task<BookingDto> GetBookingAsync(
         Guid bookingId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(GetRequiredBooking(bookingId, "GetBooking", Guid.Empty));
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await FindRequiredAsync(context, bookingId, "GetBooking", Guid.Empty, cancellationToken);
+        return entity.ToDto();
     }
 
-    public Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(
+    public async Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<BookingDto> result = _bookings.Values
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var items = await context.Bookings
+            .AsNoTracking()
             .Where(booking => booking.UserId == userId)
             .OrderByDescending(booking => booking.StartTime)
-            .ToList();
+            .ToListAsync(cancellationToken);
 
         _logger.LogInformation(
             "Booking history read: {Operation} {Result} UserId={UserId} BookingCount={BookingCount}",
             "GetUserBookings",
             "Success",
             userId,
-            result.Count);
+            items.Count);
 
-        return Task.FromResult(result);
+        return items.Select(booking => booking.ToDto()).ToList();
     }
 
-    public Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(
+    public async Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<BookingDto> result = _bookings.Values
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var items = await context.Bookings
+            .AsNoTracking()
             .OrderBy(booking => booking.StartTime)
-            .ToList();
+            .ToListAsync(cancellationToken);
 
         _logger.LogInformation(
             "Booking list read: {Operation} {Result} BookingCount={BookingCount}",
             "GetAllBookings",
             "Success",
-            result.Count);
+            items.Count);
 
-        return Task.FromResult(result);
+        return items.Select(booking => booking.ToDto()).ToList();
     }
 
-    private BookingDto GetRequiredBooking(Guid bookingId, string operation, Guid actorId)
+    private async Task<BookingEntity> FindRequiredAsync(
+        BookingsDbContext context,
+        Guid bookingId,
+        string operation,
+        Guid actorId,
+        CancellationToken cancellationToken)
     {
-        if (_bookings.TryGetValue(bookingId, out var booking))
+        var entity = await context.Bookings
+            .FirstOrDefaultAsync(booking => booking.Id == bookingId, cancellationToken);
+
+        if (entity is not null)
         {
-            return booking;
+            return entity;
         }
 
         LogBookingRejection(operation, bookingId, actorId, ErrorCodes.BookingNotFound);
         throw new ContractOperationException(ErrorCodes.BookingNotFound);
+    }
+
+    private static void ValidateRequest(CreateBookingRequest request)
+    {
+        // Допуск 5 минут: заявка «с текущего момента» не считается прошедшей.
+        var earliestStart = DateTime.UtcNow.AddMinutes(-5);
+
+        if (request.UserId == Guid.Empty ||
+            request.ClassroomId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Purpose) ||
+            request.Purpose.Length > 256 ||
+            request.StartTime < earliestStart)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
     }
 
     private void LogCreateRejection(CreateBookingRequest request, string errorCode)
@@ -285,20 +325,6 @@ public sealed class BookingService : IBookingService
             request.StartTime,
             request.EndTime,
             errorCode);
-    }
-
-    private static void ValidateRequest(CreateBookingRequest request)
-    {
-        // Допуск 5 минут: заявка «с текущего момента» не считается прошедшей.
-        var earliestStart = DateTime.UtcNow.AddMinutes(-5);
-
-        if (request.UserId == Guid.Empty ||
-            request.ClassroomId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(request.Purpose) ||
-            request.StartTime < earliestStart)
-        {
-            throw new ContractOperationException(ErrorCodes.InvalidRequest);
-        }
     }
 
     private void LogBookingRejection(string operation, Guid bookingId, Guid actorId, string errorCode)
