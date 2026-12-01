@@ -33,6 +33,10 @@ namespace ClassroomBooking.Users.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -51,6 +55,7 @@ namespace ClassroomBooking.Users.Data.Migrations
                             Id = new Guid("11111111-1111-4111-8111-111111111111"),
                             Email = "admin@edu.local",
                             FullName = "Администратор системы",
+                            PasswordHash = "",
                             Role = "Admin"
                         },
                         new
@@ -58,6 +63,7 @@ namespace ClassroomBooking.Users.Data.Migrations
                             Id = new Guid("22222222-2222-4222-8222-222222222222"),
                             Email = "ivanov@edu.local",
                             FullName = "Иванов И.И.",
+                            PasswordHash = "",
                             Role = "Teacher"
                         },
                         new
@@ -65,6 +71,7 @@ namespace ClassroomBooking.Users.Data.Migrations
                             Id = new Guid("33333333-3333-4333-8333-333333333333"),
                             Email = "petrov@edu.local",
                             FullName = "Петров П.П.",
+                            PasswordHash = "",
                             Role = "Student"
                         });
                 });

@@ -29,6 +29,7 @@ public sealed class UsersDbContext : DbContext
                 Id = Guid.Parse("11111111-1111-4111-8111-111111111111"),
                 FullName = "Администратор системы",
                 Email = "admin@edu.local",
+                PasswordHash = string.Empty,
                 Role = UserRoles.Admin
             },
             new UserEntity
@@ -36,6 +37,7 @@ public sealed class UsersDbContext : DbContext
                 Id = Guid.Parse("22222222-2222-4222-8222-222222222222"),
                 FullName = "Иванов И.И.",
                 Email = "ivanov@edu.local",
+                PasswordHash = string.Empty,
                 Role = UserRoles.Teacher
             },
             new UserEntity
@@ -43,6 +45,7 @@ public sealed class UsersDbContext : DbContext
                 Id = Guid.Parse("33333333-3333-4333-8333-333333333333"),
                 FullName = "Петров П.П.",
                 Email = "petrov@edu.local",
+                PasswordHash = string.Empty,
                 Role = UserRoles.Student
             });
     }
