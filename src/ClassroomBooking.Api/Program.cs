@@ -5,6 +5,7 @@ using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule;
 using ClassroomBooking.Users;
+using ClassroomBooking.Users.Data;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,9 +23,10 @@ var connectionString = builder.Configuration.GetConnectionString("ClassroomBooki
     ?? "Data Source=app.db";
 
 builder.Services.AddDbContextFactory<ClassroomsDbContext>(options =>
-    options.UseSqlite(
-        connectionString,
-        sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Classrooms")));
+    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Classrooms")));
+
+builder.Services.AddDbContextFactory<UsersDbContext>(options =>
+    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Users")));
 
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<IScheduleConflictService>(sp => sp.GetRequiredService<ScheduleService>());
@@ -38,16 +40,20 @@ builder.Services.AddSingleton<IBookingService, BookingService>();
 
 var app = builder.Build();
 
+await MigrateAsync<ClassroomsDbContext>(app.Services);
+await MigrateAsync<UsersDbContext>(app.Services);
+
 app.MapOpenApi();
-
-var classroomFactory = app.Services.GetRequiredService<IDbContextFactory<ClassroomsDbContext>>();
-await using (var classroomContext = await classroomFactory.CreateDbContextAsync())
-{
-    await classroomContext.Database.MigrateAsync();
-}
-
 app.MapControllers();
 
 app.Run();
+
+static async Task MigrateAsync<TContext>(IServiceProvider services)
+    where TContext : DbContext
+{
+    var factory = services.GetRequiredService<IDbContextFactory<TContext>>();
+    await using var context = await factory.CreateDbContextAsync();
+    await context.Database.MigrateAsync();
+}
 
 public partial class Program;
