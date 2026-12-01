@@ -51,4 +51,5 @@ public static class ErrorCodes
     public const string InvalidClassroomStatus = "INVALID_CLASSROOM_STATUS";
     public const string InvalidUserRole = "INVALID_USER_ROLE";
     public const string InvalidRequest = "INVALID_REQUEST";
+    public const string InternalError = "INTERNAL_ERROR";
 }
