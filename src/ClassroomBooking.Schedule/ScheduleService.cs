@@ -7,22 +7,87 @@ namespace ClassroomBooking.Schedule;
 public sealed class ScheduleService :
     IScheduleConflictService,
     IScheduleReservationService,
-    IScheduleReleaseService
+    IScheduleReleaseService,
+    IScheduleQueryService
 {
     private readonly ILogger<ScheduleService> _logger;
     private readonly ConcurrentDictionary<Guid, ScheduleSlot> _slots = new();
     private readonly ConcurrentDictionary<Guid, Guid> _bookingSlotMap = new();
     private readonly ConcurrentDictionary<Guid, byte> _releasedBookings = new();
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _classroomLocks = new();
 
     public ScheduleService(ILogger<ScheduleService> logger)
     {
         _logger = logger;
     }
 
+    private SemaphoreSlim GetLock(Guid classroomId) =>
+        _classroomLocks.GetOrAdd(classroomId, _ => new SemaphoreSlim(1, 1));
+
+    public Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(
+        Guid classroomId,
+        DateTime? rangeStart = null,
+        DateTime? rangeEnd = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var slots = _slots.Values
+            .Where(slot => slot.ClassroomId == classroomId && slot.Status != SlotStatuses.Free)
+            .Where(slot => rangeStart is null || slot.EndTime > rangeStart)
+            .Where(slot => rangeEnd is null || slot.StartTime < rangeEnd)
+            .OrderBy(slot => slot.StartTime)
+            .Select(slot => slot.ToDto())
+            .ToList();
+
+        _logger.LogInformation(
+            "Schedule read: {Operation} {Result} ClassroomId={ClassroomId} SlotCount={SlotCount}",
+            "GetClassroomSlots", "Success", classroomId, slots.Count);
+
+        IReadOnlyList<ScheduleSlotDto> result = slots;
+        return Task.FromResult(result);
+    }
+
+    public async Task<ScheduleSlotDto> ReserveSlotAsync(
+        ReserveSlotRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var gate = GetLock(request.ClassroomId);
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            return ReserveSlotCore(request);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task<ReleaseSlotResult> ReleaseSlotAsync(
+        ReleaseSlotRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var gate = GetLock(request.ClassroomId);
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            return ReleaseSlotCore(request);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     public Task<CheckAvailabilityResult> CheckAvailabilityAsync(
         CheckAvailabilityRequest request,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (request.EndTime <= request.StartTime)
         {
             _logger.LogWarning(
@@ -67,9 +132,7 @@ public sealed class ScheduleService :
         return Task.FromResult(new CheckAvailabilityResult(true, null));
     }
 
-    public Task<ScheduleSlotDto> ReserveSlotAsync(
-        ReserveSlotRequest request,
-        CancellationToken cancellationToken = default)
+    private ScheduleSlotDto ReserveSlotCore(ReserveSlotRequest request)
     {
         if (request.EndTime <= request.StartTime)
         {
@@ -99,7 +162,7 @@ public sealed class ScheduleService :
                 request.StartTime,
                 request.EndTime);
 
-            return Task.FromResult(existingSlot.ToDto());
+            return existingSlot.ToDto();
         }
 
         var conflict = _slots.Values.FirstOrDefault(slot =>
@@ -145,12 +208,10 @@ public sealed class ScheduleService :
             request.StartTime,
             request.EndTime);
 
-        return Task.FromResult(slot.ToDto());
+        return slot.ToDto();
     }
 
-    public Task<ReleaseSlotResult> ReleaseSlotAsync(
-        ReleaseSlotRequest request,
-        CancellationToken cancellationToken = default)
+    private ReleaseSlotResult ReleaseSlotCore(ReleaseSlotRequest request)
     {
         if (request.EndTime <= request.StartTime)
         {
@@ -164,7 +225,7 @@ public sealed class ScheduleService :
                 request.EndTime,
                 "INVALID_TIME_INTERVAL");
 
-            return Task.FromResult(new ReleaseSlotResult(false, "INVALID_TIME_INTERVAL"));
+            return new ReleaseSlotResult(false, "INVALID_TIME_INTERVAL");
         }
 
         if (_releasedBookings.ContainsKey(request.BookingId))
@@ -178,7 +239,7 @@ public sealed class ScheduleService :
                 request.StartTime,
                 request.EndTime);
 
-            return Task.FromResult(new ReleaseSlotResult(true, null));
+            return new ReleaseSlotResult(true, null);
         }
 
         if (!_bookingSlotMap.TryRemove(request.BookingId, out var slotId))
@@ -193,7 +254,7 @@ public sealed class ScheduleService :
                 request.EndTime,
                 "SLOT_NOT_RESERVED");
 
-            return Task.FromResult(new ReleaseSlotResult(false, "SLOT_NOT_RESERVED"));
+            return new ReleaseSlotResult(false, "SLOT_NOT_RESERVED");
         }
 
         if (_slots.TryGetValue(slotId, out var slot))
@@ -214,7 +275,7 @@ public sealed class ScheduleService :
             request.StartTime,
             request.EndTime);
 
-        return Task.FromResult(new ReleaseSlotResult(true, null));
+        return new ReleaseSlotResult(true, null);
     }
 
     private static bool Overlaps(DateTime leftStart, DateTime leftEnd, DateTime rightStart, DateTime rightEnd)
