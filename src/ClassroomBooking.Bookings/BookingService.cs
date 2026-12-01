@@ -28,19 +28,12 @@ public sealed class BookingService : IBookingService
         CreateBookingRequest request,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (request.EndTime <= request.StartTime)
         {
-            _logger.LogWarning(
-                "Booking creation rejected: {Operation} {Result} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "CreateBooking",
-                "Rejected",
-                request.UserId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "INVALID_TIME_INTERVAL");
-
-            throw new ContractOperationException("INVALID_TIME_INTERVAL");
+            LogCreateRejection(request, ErrorCodes.InvalidTimeInterval);
+            throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
         }
 
         var availability = await _conflictService.CheckAvailabilityAsync(
@@ -49,18 +42,8 @@ public sealed class BookingService : IBookingService
 
         if (!availability.IsAvailable)
         {
-            var errorCode = availability.ErrorCode ?? "SCHEDULE_CONFLICT";
-
-            _logger.LogWarning(
-                "Booking creation rejected: {Operation} {Result} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "CreateBooking",
-                "Rejected",
-                request.UserId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                errorCode);
-
+            var errorCode = availability.ErrorCode ?? ErrorCodes.ScheduleConflict;
+            LogCreateRejection(request, errorCode);
             throw new ContractOperationException(errorCode);
         }
 
@@ -71,9 +54,9 @@ public sealed class BookingService : IBookingService
             request.StartTime,
             request.EndTime,
             request.Purpose,
-            "Pending");
+            BookingStatuses.Pending);
 
-        _bookings.TryAdd(booking.Id, booking);
+        _bookings[booking.Id] = booking;
 
         _logger.LogInformation(
             "Booking created: {Operation} {Result} BookingId={BookingId} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
@@ -92,37 +75,21 @@ public sealed class BookingService : IBookingService
         ApproveBookingRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (!_bookings.TryGetValue(request.BookingId, out var booking))
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var booking = GetRequiredBooking(request.BookingId, "ApproveBooking", request.AdminId);
+
+        if (booking.Status != BookingStatuses.Pending)
         {
-            _logger.LogWarning(
-                "Booking approval rejected: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ErrorCode={ErrorCode}",
-                "ApproveBooking",
-                "Rejected",
-                request.BookingId,
-                request.AdminId,
-                "BOOKING_NOT_FOUND");
-
-            throw new ContractOperationException("BOOKING_NOT_FOUND");
-        }
-
-        if (booking.Status != "Pending")
-        {
-            _logger.LogWarning(
-                "Booking approval rejected: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ErrorCode={ErrorCode}",
-                "ApproveBooking",
-                "Rejected",
-                request.BookingId,
-                request.AdminId,
-                "INVALID_BOOKING_STATUS");
-
-            throw new ContractOperationException("INVALID_BOOKING_STATUS");
+            LogBookingRejection("ApproveBooking", booking.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
+            throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
         }
 
         await _reservationService.ReserveSlotAsync(
             new ReserveSlotRequest(booking.Id, booking.ClassroomId, booking.StartTime, booking.EndTime),
             cancellationToken);
 
-        var approved = booking with { Status = "Approved" };
+        var approved = booking with { Status = BookingStatuses.Approved };
         _bookings[approved.Id] = approved;
 
         _logger.LogInformation(
@@ -138,64 +105,72 @@ public sealed class BookingService : IBookingService
         return approved;
     }
 
+    public Task<BookingDto> RejectBookingAsync(
+        RejectBookingRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var booking = GetRequiredBooking(request.BookingId, "RejectBooking", request.AdminId);
+
+        if (booking.Status != BookingStatuses.Pending)
+        {
+            LogBookingRejection("RejectBooking", booking.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
+            throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+        }
+
+        var rejected = booking with { Status = BookingStatuses.Rejected };
+        _bookings[rejected.Id] = rejected;
+
+        _logger.LogInformation(
+            "Booking rejected: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
+            "RejectBooking",
+            "Success",
+            rejected.Id,
+            request.AdminId,
+            rejected.ClassroomId,
+            rejected.StartTime,
+            rejected.EndTime);
+
+        return Task.FromResult(rejected);
+    }
+
     public async Task<BookingDto> CancelBookingAsync(
         Guid bookingId,
         Guid userId,
         bool isAdmin,
         CancellationToken cancellationToken = default)
     {
-        if (!_bookings.TryGetValue(bookingId, out var booking))
-        {
-            _logger.LogWarning(
-                "Booking cancellation rejected: {Operation} {Result} BookingId={BookingId} UserId={UserId} ErrorCode={ErrorCode}",
-                "CancelBooking",
-                "Rejected",
-                bookingId,
-                userId,
-                "BOOKING_NOT_FOUND");
+        cancellationToken.ThrowIfCancellationRequested();
 
-            throw new ContractOperationException("BOOKING_NOT_FOUND");
-        }
+        var booking = GetRequiredBooking(bookingId, "CancelBooking", userId);
 
         if (!isAdmin && booking.UserId != userId)
         {
-            _logger.LogWarning(
-                "Booking cancellation rejected: {Operation} {Result} BookingId={BookingId} UserId={UserId} ErrorCode={ErrorCode}",
-                "CancelBooking",
-                "Rejected",
-                bookingId,
-                userId,
-                "FORBIDDEN");
-
-            throw new ContractOperationException("FORBIDDEN");
+            LogBookingRejection("CancelBooking", bookingId, userId, ErrorCodes.Forbidden);
+            throw new ContractOperationException(ErrorCodes.Forbidden);
         }
 
-        if (booking.Status == "Cancelled")
+        if (booking.Status == BookingStatuses.Cancelled)
         {
             return booking;
         }
 
-        if (booking.Status == "Approved")
+        if (booking.Status == BookingStatuses.Approved)
         {
             var releaseResult = await _releaseService.ReleaseSlotAsync(
                 new ReleaseSlotRequest(booking.Id, booking.ClassroomId, booking.StartTime, booking.EndTime),
                 cancellationToken);
 
-            if (!releaseResult.Success && releaseResult.ErrorCode != "SLOT_NOT_RESERVED")
+            if (!releaseResult.Success && releaseResult.ErrorCode != ErrorCodes.SlotNotReserved)
             {
-                _logger.LogWarning(
-                    "Booking cancellation rejected: {Operation} {Result} BookingId={BookingId} UserId={UserId} ErrorCode={ErrorCode}",
-                    "CancelBooking",
-                    "Rejected",
-                    bookingId,
-                    userId,
-                    releaseResult.ErrorCode);
-
-                throw new ContractOperationException(releaseResult.ErrorCode!);
+                var errorCode = releaseResult.ErrorCode ?? ErrorCodes.SlotNotReserved;
+                LogBookingRejection("CancelBooking", bookingId, userId, errorCode);
+                throw new ContractOperationException(errorCode);
             }
         }
 
-        var cancelled = booking with { Status = "Cancelled" };
+        var cancelled = booking with { Status = BookingStatuses.Cancelled };
         _bookings[cancelled.Id] = cancelled;
 
         _logger.LogInformation(
@@ -209,5 +184,87 @@ public sealed class BookingService : IBookingService
             cancelled.EndTime);
 
         return cancelled;
+    }
+
+    public Task<BookingDto> GetBookingAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(GetRequiredBooking(bookingId, "GetBooking", Guid.Empty));
+    }
+
+    public Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<BookingDto> result = _bookings.Values
+            .Where(booking => booking.UserId == userId)
+            .OrderByDescending(booking => booking.StartTime)
+            .ToList();
+
+        _logger.LogInformation(
+            "Booking history read: {Operation} {Result} UserId={UserId} BookingCount={BookingCount}",
+            "GetUserBookings",
+            "Success",
+            userId,
+            result.Count);
+
+        return Task.FromResult(result);
+    }
+
+    public Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<BookingDto> result = _bookings.Values
+            .OrderBy(booking => booking.StartTime)
+            .ToList();
+
+        _logger.LogInformation(
+            "Booking list read: {Operation} {Result} BookingCount={BookingCount}",
+            "GetAllBookings",
+            "Success",
+            result.Count);
+
+        return Task.FromResult(result);
+    }
+
+    private BookingDto GetRequiredBooking(Guid bookingId, string operation, Guid actorId)
+    {
+        if (_bookings.TryGetValue(bookingId, out var booking))
+        {
+            return booking;
+        }
+
+        LogBookingRejection(operation, bookingId, actorId, ErrorCodes.BookingNotFound);
+        throw new ContractOperationException(ErrorCodes.BookingNotFound);
+    }
+
+    private void LogCreateRejection(CreateBookingRequest request, string errorCode)
+    {
+        _logger.LogWarning(
+            "Booking operation rejected: {Operation} {Result} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
+            "CreateBooking",
+            "Rejected",
+            request.UserId,
+            request.ClassroomId,
+            request.StartTime,
+            request.EndTime,
+            errorCode);
+    }
+
+    private void LogBookingRejection(string operation, Guid bookingId, Guid actorId, string errorCode)
+    {
+        _logger.LogWarning(
+            "Booking operation rejected: {Operation} {Result} BookingId={BookingId} UserId={UserId} ErrorCode={ErrorCode}",
+            operation,
+            "Rejected",
+            bookingId,
+            actorId,
+            errorCode);
     }
 }

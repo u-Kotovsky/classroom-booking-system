@@ -36,4 +36,19 @@ public interface IBookingService
         Guid userId,
         bool isAdmin,
         CancellationToken cancellationToken = default);
+
+    Task<BookingDto> GetBookingAsync(
+    Guid bookingId,
+    CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<BookingDto> RejectBookingAsync(
+        RejectBookingRequest request,
+        CancellationToken cancellationToken = default);
 }
