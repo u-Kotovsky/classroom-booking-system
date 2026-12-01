@@ -1,5 +1,6 @@
 using ClassroomBooking.Api.Infrastructure;
 using ClassroomBooking.Bookings;
+using ClassroomBooking.Bookings.Data;
 using ClassroomBooking.Classrooms;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
@@ -32,6 +33,9 @@ builder.Services.AddDbContextFactory<UsersDbContext>(options =>
 builder.Services.AddDbContextFactory<ScheduleDbContext>(options =>
     options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Schedule")));
 
+builder.Services.AddDbContextFactory<BookingsDbContext>(options =>
+    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Bookings")));
+
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<IScheduleConflictService>(sp => sp.GetRequiredService<ScheduleService>());
 builder.Services.AddSingleton<IScheduleReservationService>(sp => sp.GetRequiredService<ScheduleService>());
@@ -47,6 +51,7 @@ var app = builder.Build();
 await MigrateAsync<ClassroomsDbContext>(app.Services);
 await MigrateAsync<UsersDbContext>(app.Services);
 await MigrateAsync<ScheduleDbContext>(app.Services);
+await MigrateAsync<BookingsDbContext>(app.Services);
 
 app.MapOpenApi();
 app.MapControllers();
