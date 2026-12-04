@@ -49,8 +49,8 @@ public sealed class UserService : IUserService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (string.IsNullOrWhiteSpace(request.FullName) ||
-            string.IsNullOrWhiteSpace(request.Email) ||
+        if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length > 128 ||
+            string.IsNullOrWhiteSpace(request.Email) || request.Email.Trim().Length > 128 ||
             !request.Email.Contains('@'))
         {
             throw new ContractOperationException(ErrorCodes.InvalidRequest);

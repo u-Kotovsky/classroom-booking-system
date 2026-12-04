@@ -175,9 +175,9 @@ public sealed class ClassroomService : IClassroomService
 
     private static void Validate(string name, string building, int capacity, string type)
     {
-        if (string.IsNullOrWhiteSpace(name) ||
-            string.IsNullOrWhiteSpace(building) ||
-            string.IsNullOrWhiteSpace(type) ||
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 64 ||
+            string.IsNullOrWhiteSpace(building) || building.Trim().Length > 64 ||
+            string.IsNullOrWhiteSpace(type) || type.Trim().Length > 64 ||
             capacity <= 0)
         {
             throw new ContractOperationException(ErrorCodes.InvalidRequest);

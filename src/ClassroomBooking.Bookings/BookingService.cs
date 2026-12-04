@@ -39,7 +39,11 @@ public sealed class BookingService : IBookingService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (request.EndTime <= request.StartTime)
+        var start = ContractTime.ToUtc(request.StartTime);
+        var end = ContractTime.ToUtc(request.EndTime);
+        request = request with { StartTime = start, EndTime = end };
+
+        if (!ContractTime.IsValidInterval(start, end))
         {
             LogCreateRejection(request, ErrorCodes.InvalidTimeInterval);
             throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
@@ -114,6 +118,8 @@ public sealed class BookingService : IBookingService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        await EnsureAdminAsync(request.AdminId, "ApproveBooking", cancellationToken);
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var entity = await FindRequiredAsync(context, request.BookingId, "ApproveBooking", request.AdminId, cancellationToken);
 
@@ -123,12 +129,30 @@ public sealed class BookingService : IBookingService
             throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
         }
 
-        await _reservationService.ReserveSlotAsync(
-            new ReserveSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime),
-            cancellationToken);
+        var reserveRequest = new ReserveSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime);
+        await _reservationService.ReserveSlotAsync(reserveRequest, cancellationToken);
 
         entity.Status = BookingStatuses.Approved;
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(
+                exception,
+                "Booking approve failed after reservation: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                "ApproveBooking", "Failed", entity.Id, ErrorCodes.InternalError);
+
+            await CompensateAsync("ApproveBooking", entity.Id, async () =>
+            {
+                await _releaseService.ReleaseSlotAsync(
+                    new ReleaseSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime),
+                    CancellationToken.None);
+            });
+
+            throw new ContractOperationException(ErrorCodes.InternalError);
+        }
 
         _logger.LogInformation(
             "Booking approved: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
@@ -148,6 +172,8 @@ public sealed class BookingService : IBookingService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        await EnsureAdminAsync(request.AdminId, "RejectBooking", cancellationToken);
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var entity = await FindRequiredAsync(context, request.BookingId, "RejectBooking", request.AdminId, cancellationToken);
@@ -208,6 +234,7 @@ public sealed class BookingService : IBookingService
             throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
         }
 
+        var released = false;
         if (entity.Status == BookingStatuses.Approved)
         {
             var releaseResult = await _releaseService.ReleaseSlotAsync(
@@ -220,10 +247,34 @@ public sealed class BookingService : IBookingService
                 LogBookingRejection("CancelBooking", bookingId, userId, errorCode);
                 throw new ContractOperationException(errorCode);
             }
+
+            released = releaseResult.Success;
         }
 
         entity.Status = BookingStatuses.Cancelled;
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(
+                exception,
+                "Booking cancel failed after release: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                "CancelBooking", "Failed", entity.Id, ErrorCodes.InternalError);
+
+            if (released)
+            {
+                await CompensateAsync("CancelBooking", entity.Id, async () =>
+                {
+                    await _reservationService.ReserveSlotAsync(
+                        new ReserveSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime),
+                        CancellationToken.None);
+                });
+            }
+
+            throw new ContractOperationException(ErrorCodes.InternalError);
+        }
 
         _logger.LogInformation(
             "Booking cancelled: {Operation} {Result} BookingId={BookingId} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
@@ -348,5 +399,56 @@ public sealed class BookingService : IBookingService
             bookingId,
             actorId,
             errorCode);
+    }
+
+        private async Task EnsureAdminAsync(Guid adminId, string operation, CancellationToken cancellationToken)
+    {
+        if (adminId == Guid.Empty)
+        {
+            LogBookingRejection(operation, Guid.Empty, adminId, ErrorCodes.InvalidRequest);
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+
+        var admin = await _userService.GetUserAsync(adminId, cancellationToken);
+        if (admin is null)
+        {
+            LogBookingRejection(operation, Guid.Empty, adminId, ErrorCodes.UserNotFound);
+            throw new ContractOperationException(ErrorCodes.UserNotFound);
+        }
+
+        if (admin.Role != UserRoles.Admin)
+        {
+            LogBookingRejection(operation, Guid.Empty, adminId, ErrorCodes.Forbidden);
+            throw new ContractOperationException(ErrorCodes.Forbidden);
+        }
+    }
+
+    private async Task CompensateAsync(string operation, Guid bookingId, Func<Task> compensation)
+    {
+        try
+        {
+            await compensation();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Booking compensation failed: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                operation, "Failed", bookingId, ErrorCodes.InternalError);
+        }
+    }
+
+    private static void ValidateRequest(CreateBookingRequest request)
+    {
+        // Допуск 5 минут: заявка «с текущего момента» не считается прошедшей.
+        var earliestStart = DateTime.UtcNow.AddMinutes(-5);
+        if (request.UserId == Guid.Empty ||
+            request.ClassroomId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Purpose) ||
+            request.Purpose.Trim().Length > 256 ||
+            request.StartTime < earliestStart)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
     }
 }
