@@ -70,6 +70,7 @@ public sealed class ContractOperationExceptionFilter : IExceptionFilter
             ErrorCodes.SlotAlreadyReserved => StatusCodes.Status409Conflict,
             ErrorCodes.SlotNotReserved => StatusCodes.Status409Conflict,
             ErrorCodes.ClassroomUnavailable => StatusCodes.Status409Conflict,
+            ErrorCodes.StorageBusy => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status500InternalServerError
         };
     }
