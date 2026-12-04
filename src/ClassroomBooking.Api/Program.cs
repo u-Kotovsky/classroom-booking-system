@@ -22,7 +22,7 @@ builder.Services.AddControllers(options =>
 builder.Services.AddOpenApi();
 
 var connectionString = builder.Configuration.GetConnectionString("ClassroomBooking")
-    ?? "Data Source=app.db";
+    ?? "Data Source=app.db;Default Timeout=30";
 
 builder.Services.AddDbContextFactory<ClassroomsDbContext>(options =>
     options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Classrooms")));
@@ -47,6 +47,8 @@ builder.Services.AddSingleton<IUserService, UserService>();
 builder.Services.AddSingleton<IBookingService, BookingService>();
 
 var app = builder.Build();
+
+app.UseMiddleware<CorrelationIdMiddleware>();
 
 await MigrateAsync<ClassroomsDbContext>(app.Services);
 await MigrateAsync<UsersDbContext>(app.Services);
