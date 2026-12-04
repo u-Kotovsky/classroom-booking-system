@@ -70,6 +70,12 @@ internal sealed class IntegrationTestContext : IDisposable
             (errorCode is null || GetString(entry.State, "ErrorCode") == errorCode));
     }
 
+    public async Task ExecuteBookingsSqlAsync(string sql)
+    {
+        await using var context = await _bookingsDatabase.Factory.CreateDbContextAsync();
+        await context.Database.ExecuteSqlRawAsync(sql);
+    }
+
     public void Dispose()
     {
         _bookingsDatabase.Dispose();

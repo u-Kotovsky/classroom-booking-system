@@ -70,6 +70,16 @@ public class ClassroomServiceTests
         Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
     }
 
+    [Fact]
+    public async Task CreateClassroomAsync_WithTooLongName_ThrowsInvalidRequest()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            database.Service.CreateClassroomAsync(
+                new CreateClassroomRequest(new string('А', 65), "Корпус А", 10, "Лекционная")));
+        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
+
     private sealed class TestDatabase : IAsyncDisposable
     {
         private readonly SqliteConnection _connection;

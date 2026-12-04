@@ -97,4 +97,15 @@ public class ApiHttpTests
         Assert.NotNull(booking);
         return booking;
     }
+
+    [Fact]
+    public async Task AnyRequest_ReturnsCorrelationIdHeader()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/classrooms");
+
+        Assert.True(response.Headers.Contains("X-Correlation-Id"));
+    }
 }
