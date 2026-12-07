@@ -178,6 +178,7 @@ public class BookingRulesIntegrationTests
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
             context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId)));
         Assert.Equal(ErrorCodes.ClassroomUnavailable, exception.ErrorCode);
+        Assert.True(context.HasLog(LogLevel.Warning, "ApproveBooking", "Rejected", ErrorCodes.ClassroomUnavailable));
     }
 
     private static Task<BookingDto> CreateBookingAsync(IntegrationTestContext context, Guid classroomId)
