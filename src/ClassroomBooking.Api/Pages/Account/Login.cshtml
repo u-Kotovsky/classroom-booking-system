@@ -1,0 +1,15 @@
+@page
+@model ClassroomBooking.Api.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = "Вход";
+}
+<h1>Вход в систему</h1>
+@if (!ViewData.ModelState.IsValid)
+{
+    <div asp-validation-summary="All" class="alert alert-error"></div>
+}
+<form method="post" asp-route-returnUrl="@Model.ReturnUrl">
+    <p><label>E-mail <input asp-for="Email" type="email" /></label></p>
+    <p><label>Пароль <input asp-for="Password" type="password" /></label></p>
+    <button type="submit">Войти</button>
+</form>

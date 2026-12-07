@@ -1,0 +1,35 @@
+@page "{id:guid}"
+@model ClassroomBooking.Api.Pages.ClassroomModel
+@{
+    ViewData["Title"] = Model.Classroom.Name;
+}
+<h1>@Model.Classroom.Name (@Model.Classroom.Building)</h1>
+<p>Тип: @Model.Classroom.Type. Вместимость: @Model.Classroom.Capacity. Состояние: @Model.Classroom.Status.</p>
+
+<h2>Занятые интервалы</h2>
+<table>
+    <tr><th>Начало (UTC)</th><th>Конец (UTC)</th><th>Статус</th></tr>
+    @foreach (var slot in Model.Slots)
+    {
+        <tr>
+            <td>@slot.StartTime.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@slot.EndTime.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@slot.Status</td>
+        </tr>
+    }
+</table>
+
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <h2>Новая заявка</h2>
+    <form method="post" asp-page-handler="Book" asp-route-id="@Model.Classroom.Id">
+        <label>Начало (UTC) <input type="datetime-local" name="StartTime" value="@Model.StartTime.ToString("yyyy-MM-ddTHH:mm")" /></label>
+        <label>Конец (UTC) <input type="datetime-local" name="EndTime" value="@Model.EndTime.ToString("yyyy-MM-ddTHH:mm")" /></label>
+        <label>Цель <input name="Purpose" maxlength="256" value="@Model.Purpose" /></label>
+        <button type="submit">Создать заявку</button>
+    </form>
+}
+else
+{
+    <p><a asp-page="/Account/Login">Войдите</a>, чтобы создать заявку.</p>
+}

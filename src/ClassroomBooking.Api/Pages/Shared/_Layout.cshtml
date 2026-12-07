@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] — Бронирование аудиторий</title>
+    <style>
+            body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+            header { background: #1f3a5f; color: #fff; padding: 10px 24px; display: flex; gap: 16px; align-items: center; }
+            header a { color: #fff; text-decoration: none; }
+            main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
+            table { border-collapse: collapse; width: 100%; background: #fff; }
+            th, td { border: 1px solid #d5d9e0; padding: 6px 10px; text-align: left; }
+            th { background: #e8ecf3; }
+            .alert { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
+            .alert-error { background: #fde2e2; color: #8a1f1f; }
+            .alert-success { background: #e2fde6; color: #1f6e2c; }
+            form.inline { display: inline; }
+            header form { margin: 0; }
+            input, select, button { padding: 4px 8px; }
+            fieldset { background: #fff; margin-bottom: 16px; }
+            .spacer { flex-grow: 1; }
+    </style>
+</head>
+<body>
+    <header>
+        <a asp-page="/Index">Аудитории</a>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <a asp-page="/MyBookings">Мои заявки</a>
+            @if (User.IsInRole(UserRoles.Admin))
+            {
+                <a asp-page="/Admin/Bookings">Заявки (админ)</a>
+                <a asp-page="/Admin/Classrooms">Аудитории (админ)</a>
+                <a asp-page="/Admin/Users">Пользователи (админ)</a>
+            }
+        }
+        <span class="spacer"></span>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <span>@User.Identity.Name</span>
+            <form asp-page="/Account/Logout" method="post" class="inline">
+                <button type="submit">Выйти</button>
+            </form>
+        }
+        else
+        {
+            <a asp-page="/Account/Login">Войти</a>
+        }
+    </header>
+    <main>
+        @if (TempData["ErrorMessage"] is string error)
+        {
+            <div class="alert alert-error">Ошибка: @error</div>
+        }
+        @if (TempData["SuccessMessage"] is string success)
+        {
+            <div class="alert alert-success">@success</div>
+        }
+        @RenderBody()
+    </main>
+</body>
+</html>

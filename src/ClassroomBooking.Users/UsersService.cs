@@ -19,6 +19,7 @@ public sealed class UserService : IUserService, IAuthService
     {
         _contextFactory = contextFactory;
         _logger = logger;
+        _passwordHasher = passwordHasher;
     }
 
     public async Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default)

@@ -15,12 +15,11 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddLogging();
-
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<ContractOperationExceptionFilter>();
 });
-
+builder.Services.AddRazorPages();
 builder.Services.AddOpenApi();
 
 builder.Services
@@ -89,6 +88,7 @@ builder.Services.AddSingleton<IUserService>(sp => sp.GetRequiredService<UserServ
 builder.Services.AddSingleton<IAuthService>(sp => sp.GetRequiredService<UserService>());
 builder.Services.AddSingleton<IBookingService, BookingService>();
 
+
 var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
@@ -104,6 +104,7 @@ await SeedDefaultPasswordsAsync(app.Services);
 
 app.MapOpenApi();
 app.MapControllers();
+app.MapRazorPages();
 
 app.Run();
 

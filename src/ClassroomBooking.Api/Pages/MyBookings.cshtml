@@ -1,0 +1,28 @@
+@page
+@model ClassroomBooking.Api.Pages.MyBookingsModel
+@{
+    ViewData["Title"] = "Мои заявки";
+}
+<h1>Мои заявки</h1>
+<table>
+    <tr><th>Аудитория</th><th>Начало (UTC)</th><th>Конец (UTC)</th><th>Цель</th><th>Статус</th><th></th></tr>
+    @foreach (var booking in Model.Bookings)
+    {
+        <tr>
+            <td>@Model.ClassroomName(booking.ClassroomId)</td>
+            <td>@booking.StartTime.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@booking.EndTime.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@booking.Purpose</td>
+            <td>@booking.Status</td>
+            <td>
+                @if (booking.Status is BookingStatuses.Pending or BookingStatuses.Approved)
+                {
+                    <form method="post" asp-page-handler="Cancel" class="inline">
+                        <input type="hidden" name="bookingId" value="@booking.Id" />
+                        <button type="submit">Отменить</button>
+                    </form>
+                }
+            </td>
+        </tr>
+    }
+</table>
