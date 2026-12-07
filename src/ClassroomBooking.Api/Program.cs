@@ -112,6 +112,10 @@ if (app.Environment.IsDevelopment())
 {
     await SeedDefaultPasswordsAsync(app.Services);
 }
+else
+{
+    await SeedAdminPasswordAsync(app.Services, app.Configuration);
+}
 
 app.MapOpenApi();
 app.MapControllers();
@@ -147,6 +151,21 @@ static async Task SeedDefaultPasswordsAsync(IServiceProvider services)
         }
     }
     await context.SaveChangesAsync();
+}
+
+static async Task SeedAdminPasswordAsync(IServiceProvider services, IConfiguration configuration)
+{
+    var password = configuration["Bootstrap:AdminPassword"];
+    if (string.IsNullOrEmpty(password)) return;
+    var factory = services.GetRequiredService<IDbContextFactory<UsersDbContext>>();
+    var hasher = services.GetRequiredService<IPasswordHasher<UserEntity>>();
+    await using var context = await factory.CreateDbContextAsync();
+    var admin = await context.Users.FirstOrDefaultAsync(user => user.Email == "admin@edu.local");
+    if (admin is not null && string.IsNullOrEmpty(admin.PasswordHash))
+    {
+        admin.PasswordHash = hasher.HashPassword(admin, password);
+        await context.SaveChangesAsync();
+    }
 }
 
 public partial class Program;
