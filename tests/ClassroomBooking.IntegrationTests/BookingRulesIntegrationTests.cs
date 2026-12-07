@@ -169,6 +169,17 @@ public class BookingRulesIntegrationTests
         Assert.True(context.HasLog(LogLevel.Warning, "CancelBooking", "Rejected", ErrorCodes.InvalidBookingStatus));
     }
 
+    [Fact]
+    public async Task ApproveBooking_WhenClassroomBecameMaintenance_ThrowsClassroomUnavailable()
+    {
+        using var context = new IntegrationTestContext();
+        var booking = await CreateBookingAsync(context, RoomId);
+        await context.Classrooms.SetClassroomStatusAsync(RoomId, ClassroomStatuses.Maintenance);
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId)));
+        Assert.Equal(ErrorCodes.ClassroomUnavailable, exception.ErrorCode);
+    }
+
     private static Task<BookingDto> CreateBookingAsync(IntegrationTestContext context, Guid classroomId)
     {
         var start = DateTime.UtcNow.AddHours(1);
