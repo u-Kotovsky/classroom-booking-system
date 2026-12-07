@@ -8,13 +8,27 @@ namespace ClassroomBooking.IntegrationTests;
 
 internal sealed class ApiTestFactory : WebApplicationFactory<Program>
 {
+    private readonly bool _useTestAuth;
     private readonly string _databasePath = Path.Combine(
         Path.GetTempPath(),
         $"classroom-booking-test-{Guid.NewGuid():N}.db");
 
+    public ApiTestFactory() : this(useTestAuth: true)
+    {
+    }
+
+    public ApiTestFactory(bool useTestAuth)
+    {
+        _useTestAuth = useTestAuth;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:ClassroomBooking", $"Data Source={_databasePath};Pooling=False");
+        if (!_useTestAuth)
+        {
+            return;
+        }
         builder.ConfigureTestServices(services =>
         {
             services.AddAuthentication(options =>
