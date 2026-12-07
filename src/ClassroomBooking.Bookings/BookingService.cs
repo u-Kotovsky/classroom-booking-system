@@ -129,6 +129,11 @@ public sealed class BookingService : IBookingService
             throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
         }
 
+        var classroom = await _classroomService.GetClassroomAsync(entity.ClassroomId, cancellationToken);
+        if (classroom is null) throw new ContractOperationException(ErrorCodes.ClassroomNotFound);
+        if (classroom.Status != ClassroomStatuses.Available)
+            throw new ContractOperationException(ErrorCodes.ClassroomUnavailable);
+
         var reserveRequest = new ReserveSlotRequest(entity.Id, entity.ClassroomId, entity.StartTime, entity.EndTime);
         await _reservationService.ReserveSlotAsync(reserveRequest, cancellationToken);
 
