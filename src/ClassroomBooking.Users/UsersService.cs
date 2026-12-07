@@ -141,6 +141,11 @@ public sealed class UserService : IUserService, IAuthService
                 "Authenticate", "Rejected", ErrorCodes.Forbidden);
             return null;
         }
+        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            user.PasswordHash = _passwordHasher.HashPassword(user, password);
+            await context.SaveChangesAsync(cancellationToken);
+        }
         _logger.LogInformation(
             "Authentication success: {Operation} {Result} UserId={UserId} Role={Role}",
             "Authenticate", "Success", user.Id, user.Role);
