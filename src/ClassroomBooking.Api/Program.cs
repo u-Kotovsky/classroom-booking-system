@@ -11,6 +11,7 @@ using ClassroomBooking.Users.Data;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -105,7 +106,10 @@ await MigrateAsync<UsersDbContext>(app.Services);
 await MigrateAsync<ScheduleDbContext>(app.Services);
 await MigrateAsync<BookingsDbContext>(app.Services);
 
-await SeedDefaultPasswordsAsync(app.Services);
+if (app.Environment.IsDevelopment())
+{
+    await SeedDefaultPasswordsAsync(app.Services);
+}
 
 app.MapOpenApi();
 app.MapControllers();
