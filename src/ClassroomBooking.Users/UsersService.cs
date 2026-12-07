@@ -71,12 +71,11 @@ public sealed class UserService : IUserService, IAuthService
         }
 
         var email = request.Email.Trim();
-        var normalized = email.ToLowerInvariant();
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
         var exists = await context.Users
-            .AnyAsync(user => user.Email.ToLower() == normalized, cancellationToken);
+            .AnyAsync(user => user.Email == email, cancellationToken);
 
         if (exists)
         {
@@ -123,10 +122,10 @@ public sealed class UserService : IUserService, IAuthService
         {
             return null;
         }
-        var normalized = email.Trim().ToLowerInvariant();
+        var trimmed = email.Trim();
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var user = await context.Users
-            .FirstOrDefaultAsync(item => item.Email.ToLower() == normalized, cancellationToken);
+            .FirstOrDefaultAsync(item => item.Email == trimmed, cancellationToken);
         if (user is null || string.IsNullOrEmpty(user.PasswordHash))
         {
             _logger.LogWarning(
