@@ -80,6 +80,18 @@ public class ClassroomServiceTests
         Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
     }
 
+    [Fact]
+    public async Task UpdateClassroomAsync_WithValidData_UpdatesRoom()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var updated = await database.Service.UpdateClassroomAsync(
+            AvailableRoomId, new UpdateClassroomRequest("Б-311", "Корпус Б", 24, "Лабораторная"));
+        var stored = await database.Service.GetClassroomAsync(AvailableRoomId);
+        Assert.Equal("Б-311", updated.Name);
+        Assert.NotNull(stored);
+        Assert.Equal(24, stored!.Capacity);
+    }
+
     private sealed class TestDatabase : IAsyncDisposable
     {
         private readonly SqliteConnection _connection;

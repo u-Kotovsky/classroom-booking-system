@@ -5,7 +5,15 @@
 }
 <h1>Управление аудиториями</h1>
 <table>
-    <tr><th>Название</th><th>Здание</th><th>Вместимость</th><th>Тип</th><th>Состояние</th><th>Сменить состояние</th></tr>
+    <tr>
+        <th>Название</th>
+        <th>Здание</th>
+        <th>Вместимость</th>
+        <th>Тип</th>
+        <th>Состояние</th>
+        <th>Сменить состояние</th>
+        <th>Изменить</th>
+    </tr>
     @foreach (var room in Model.Classrooms)
     {
         <tr>
@@ -26,9 +34,20 @@
                     <button type="submit">Сохранить</button>
                 </form>
             </td>
+            <td>
+                <form method="post" asp-page-handler="Update">
+                    <input type="hidden" name="EditId" value="@room.Id" />
+                    <input name="EditName" value="@room.Name" maxlength="64" size="10" />
+                    <input name="EditBuilding" value="@room.Building" maxlength="64" size="10" />
+                    <input name="EditCapacity" type="number" min="1" value="@room.Capacity" />
+                    <input name="EditType" value="@room.Type" maxlength="64" size="10" />
+                    <button type="submit">Изменить</button>
+                </form>
+            </td>
         </tr>
     }
 </table>
+
 <h2>Добавить аудиторию</h2>
 <form method="post" asp-page-handler="Create">
     <label>Название <input asp-for="Name" /></label>

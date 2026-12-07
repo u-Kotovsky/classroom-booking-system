@@ -108,6 +108,23 @@ public class ApiHttpTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task UpdateClassroom_WhenAdmin_ReturnsUpdatedRoom()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/classrooms/{RoomId}")
+        {
+            Content = JsonContent.Create(new UpdateClassroomRequest("А-101", "Корпус А", 40, "Лекционная"))
+        };
+        request.Headers.Add(TestAuthHandler.RoleHeader, UserRoles.Admin);
+        request.Headers.Add(TestAuthHandler.UserIdHeader, AdminId.ToString());
+        var response = await client.SendAsync(request);
+        var room = await response.Content.ReadFromJsonAsync<ClassroomDto>();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(40, room!.Capacity);
+    }
+
     private static async Task<BookingDto> CreateBookingAsync(HttpClient client)
     {
         var start = DateTime.UtcNow.AddHours(1);

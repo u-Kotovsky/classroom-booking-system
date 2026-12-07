@@ -22,6 +22,12 @@ public class ClassroomsModel : PageModel
     [BindProperty] public int Capacity { get; set; }
     [BindProperty] public string Type { get; set; } = string.Empty;
 
+    [BindProperty] public Guid EditId { get; set; }
+    [BindProperty] public string EditName { get; set; } = string.Empty;
+    [BindProperty] public string EditBuilding { get; set; } = string.Empty;
+    [BindProperty] public int EditCapacity { get; set; }
+    [BindProperty] public string EditType { get; set; } = string.Empty;
+
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         Classrooms = await _classroomService.GetClassroomsAsync(null, cancellationToken);
@@ -48,6 +54,23 @@ public class ClassroomsModel : PageModel
         {
             await _classroomService.SetClassroomStatusAsync(classroomId, status, cancellationToken);
             TempData["SuccessMessage"] = "Состояние изменено.";
+        }
+        catch (ContractOperationException exception)
+        {
+            TempData["ErrorMessage"] = exception.ErrorCode;
+        }
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostUpdateAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _classroomService.UpdateClassroomAsync(
+                EditId,
+                new UpdateClassroomRequest(EditName, EditBuilding, EditCapacity, EditType),
+                cancellationToken);
+            TempData["SuccessMessage"] = "Аудитория изменена.";
         }
         catch (ContractOperationException exception)
         {
