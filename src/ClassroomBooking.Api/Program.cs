@@ -173,6 +173,9 @@ static async Task SeedAdminPasswordAsync(IServiceProvider services, IConfigurati
     var password = configuration["Bootstrap:AdminPassword"];
     if (string.IsNullOrEmpty(password))
     {
+        services.GetRequiredService<ILogger<Program>>().LogWarning(
+            "Bootstrap skipped: {Operation} {Result} Reason={Reason}",
+            "SeedAdminPassword", "Skipped", "Bootstrap:AdminPassword not configured");
         return;
     }
     var factory = services.GetRequiredService<IDbContextFactory<UsersDbContext>>();
