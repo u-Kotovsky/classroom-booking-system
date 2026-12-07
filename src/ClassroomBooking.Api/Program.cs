@@ -129,7 +129,10 @@ else
     await SeedAdminPasswordAsync(app.Services, app.Configuration);
 }
 
-app.MapOpenApi();
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
 app.MapControllers();
 app.MapRazorPages();
 
