@@ -746,7 +746,7 @@ Task<BookingDto> RejectBookingAsync(RejectBookingRequest request, CancellationTo
 | `POST` | `/api/bookings/{id}/approve` | Подтверждение заявки |
 | `POST` | `/api/bookings/{id}/reject` | Отклонение заявки |
 | `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
-| `GET` | `/openapi/v1.json` | Документ OpenAPI |
+| `GET` | `/openapi/v1.json` | Документ OpenAPI (публикуется только в Development) |
 
 ## 15.6. Правила времени
 
