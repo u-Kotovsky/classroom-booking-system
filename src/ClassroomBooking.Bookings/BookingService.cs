@@ -362,21 +362,6 @@ public sealed class BookingService : IBookingService
         throw new ContractOperationException(ErrorCodes.BookingNotFound);
     }
 
-    private static void ValidateRequest(CreateBookingRequest request)
-    {
-        // Допуск 5 минут: заявка «с текущего момента» не считается прошедшей.
-        var earliestStart = DateTime.UtcNow.AddMinutes(-5);
-
-        if (request.UserId == Guid.Empty ||
-            request.ClassroomId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(request.Purpose) ||
-            request.Purpose.Length > 256 ||
-            request.StartTime < earliestStart)
-        {
-            throw new ContractOperationException(ErrorCodes.InvalidRequest);
-        }
-    }
-
     private void LogCreateRejection(CreateBookingRequest request, string errorCode)
     {
         _logger.LogWarning(
