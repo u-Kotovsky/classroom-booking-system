@@ -40,8 +40,8 @@ public sealed class UsersController : ControllerBase
         return Ok(user);
     }
 
-    [Authorize(Roles = UserRoles.Admin)]
     [HttpPost]
+    [Authorize(Roles = UserRoles.Admin)]
     public async Task<ActionResult<UserDto>> Create(
         CreateUserRequest request,
         CancellationToken cancellationToken)

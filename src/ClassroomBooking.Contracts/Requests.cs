@@ -12,6 +12,6 @@ public record UpdateClassroomRequest(string Name, string Building, int Capacity,
 
 public record UpdateClassroomStatusRequest(string Status);
 
-public record CreateUserRequest(string FullName, string Email, string Role);
+public record CreateUserRequest(string FullName, string Email, string Role, string Password);
 
 public record RejectBookingRequest(Guid BookingId, Guid AdminId);

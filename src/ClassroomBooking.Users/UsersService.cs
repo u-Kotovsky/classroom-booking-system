@@ -65,6 +65,11 @@ public sealed class UserService : IUserService, IAuthService
             throw new ContractOperationException(ErrorCodes.InvalidUserRole);
         }
 
+        if (string.IsNullOrEmpty(request.Password) || request.Password.Length < 8)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+
         var email = request.Email.Trim();
         var normalized = email.ToLowerInvariant();
 
@@ -86,6 +91,8 @@ public sealed class UserService : IUserService, IAuthService
             Email = email,
             Role = request.Role
         };
+
+        entity.PasswordHash = _passwordHasher.HashPassword(entity, request.Password);
 
         context.Users.Add(entity);
 

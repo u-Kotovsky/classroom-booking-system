@@ -20,6 +20,7 @@ public class UsersModel : PageModel
     [BindProperty] public string FullName { get; set; } = string.Empty;
     [BindProperty] public string Email { get; set; } = string.Empty;
     [BindProperty] public string Role { get; set; } = UserRoles.Student;
+    [BindProperty] public string Password { get; set; } = string.Empty;
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
@@ -30,7 +31,7 @@ public class UsersModel : PageModel
     {
         try
         {
-            await _userService.CreateUserAsync(new CreateUserRequest(FullName, Email, Role), cancellationToken);
+            await _userService.CreateUserAsync(new CreateUserRequest(FullName, Email, Role, Password), cancellationToken);
             TempData["SuccessMessage"] = "Пользователь добавлен.";
         }
         catch (ContractOperationException exception)

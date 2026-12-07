@@ -78,6 +78,15 @@ public class UserServiceTests
         Assert.Null(user);
     }
 
+    [Fact]
+    public async Task CreateUserAsync_WithPassword_AllowsAuthentication()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
+        Assert.NotNull(await service.AuthenticateAsync("sidorov@edu.local", "Pass123!"));
+    }
+
     private static async Task SetPasswordAsync(SqliteTestDatabase<UsersDbContext> database, string email, string password)
     {
         await using var context = database.Factory.CreateDbContext();
