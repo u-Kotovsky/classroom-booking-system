@@ -435,3 +435,6 @@ FodyWeavers.xsd
 *.sqlite
 *.sqlite3
 appsettings.Local.json
+
+# Data Protection keys
+keys/

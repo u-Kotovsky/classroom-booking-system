@@ -10,6 +10,7 @@ using ClassroomBooking.Schedule.Data;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +64,12 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization();
+
+var keysPath = builder.Configuration["DataProtection:KeysPath"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, "keys");
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
+    .SetApplicationName("ClassroomBooking");
 
 builder.Services.AddRateLimiter(options =>
 {
