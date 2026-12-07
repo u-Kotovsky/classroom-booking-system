@@ -31,7 +31,7 @@ public class UserServiceTests
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", "Guest")));
+            service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", "Guest", "Pass123!")));
 
         Assert.Equal(ErrorCodes.InvalidUserRole, exception.ErrorCode);
     }
@@ -43,7 +43,7 @@ public class UserServiceTests
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            service.CreateUserAsync(new CreateUserRequest("Дубль П.П.", "petrov@edu.local", UserRoles.Student)));
+            service.CreateUserAsync(new CreateUserRequest("Дубль П.П.", "petrov@edu.local", UserRoles.Student, "Pass123!")));
 
         Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
     }
