@@ -296,23 +296,15 @@ ScheduleConflictContract v1
 
 ### 11.12. Пример обмена
 
-```text
-BookingModule
-       │
-       │ CheckAvailabilityAsync(...)
-       ▼
- ScheduleModule
-       │
-       │ Проверка существования аудитории
-       │
-       │ Проверка пересечения интервалов
-       │
-       │ Проверка состояния аудитории
-       ▼
- CheckAvailabilityResult
-       │
-       ▼
- BookingModule
+```mermaid
+sequenceDiagram
+    participant B as BookingModule
+    participant S as ScheduleModule
+    B->>S: CheckAvailabilityAsync(...)
+    S->>S: Проверка существования аудитории
+    S->>S: Проверка пересечения интервалов
+    S->>S: Проверка состояния аудитории
+    S-->>B: CheckAvailabilityResult
 ```
 
 При отсутствии конфликта `BookingModule` продолжает создание заявки.
@@ -448,23 +440,15 @@ ScheduleReservationContract v1
 
 ### 12.12. Пример обмена
 
-```text
-BookingModule
-      │
-      │ ReserveSlotAsync(...)
-      ▼
-ScheduleModule
-      │
-      │ Проверка данных
-      │
-      │ Проверка доступности слота
-      │
-      │ Создание записи в расписании
-      ▼
-ScheduleSlotDto
-      │
-      ▼
-BookingModule
+```mermaid
+sequenceDiagram
+    participant B as BookingModule
+    participant S as ScheduleModule
+    B->>S: ReserveSlotAsync(...)
+    S->>S: Проверка данных
+    S->>S: Проверка доступности слота
+    S->>S: Создание записи в расписании
+    S-->>B: ScheduleSlotDto
 ```
 
 ---
@@ -577,23 +561,15 @@ ScheduleReleaseContract v1
 
 ### 13.12. Пример обмена
 
-```text
-BookingModule
-       │
-       │ ReleaseSlotAsync(...)
-       ▼
- ScheduleModule
-       │
-       │ Проверка существования заявки
-       │
-       │ Проверка зарезервированного слота
-       │
-       │ Освобождение временного интервала
-       ▼
- ReleaseSlotResult
-       │
-       ▼
- BookingModule
+```mermaid
+sequenceDiagram
+    participant B as BookingModule
+    participant S as ScheduleModule
+    B->>S: ReleaseSlotAsync(...)
+    S->>S: Проверка существования заявки
+    S->>S: Проверка зарезервированного слота
+    S->>S: Освобождение временного интервала
+    S-->>B: ReleaseSlotResult
 ```
 
 При успешном освобождении слота `BookingModule` устанавливает статус заявки `Cancelled`.

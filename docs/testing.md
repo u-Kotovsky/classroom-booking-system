@@ -59,14 +59,15 @@
 
 ### Сценарий 1. Успешное создание и подтверждение заявки
 
-```text
-BookingModule
-    ↓
-ScheduleModule (проверка)
-    ↓
-BookingModule
-    ↓
-ScheduleModule (резервирование)
+```mermaid
+sequenceDiagram
+    participant B as BookingModule
+    participant S as ScheduleModule
+    B->>S: Проверка доступности
+    S-->>B: Результат проверки
+    B->>B: Создание заявки
+    B->>S: Резервирование слота
+    S-->>B: Подтверждение резервирования
 ```
 
 Ожидается:
