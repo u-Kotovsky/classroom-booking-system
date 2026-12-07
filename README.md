@@ -114,7 +114,11 @@ classroom-booking-system/
  │   ├── evidence/
  │   └── decisions/
  │       ├── ADR-001-modular-architecture.md
- │       └── ADR-002-module-contracts.md
+ │       ├── ADR-002-module-contracts.md
+ │       ├── ADR-003-in-memory-storage.md
+ │       ├── ADR-004-compensating-operations.md
+ │       ├── ADR-005-cookie-authentication.md
+ │       └── ADR-006-efcore-sqlite.md
  ├── .gitignore
  ├── .editorconfig
  ├── .gitattributes
