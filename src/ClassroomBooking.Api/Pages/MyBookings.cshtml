@@ -15,7 +15,8 @@
             <td>@booking.Purpose</td>
             <td>@booking.Status</td>
             <td>
-                @if (booking.Status is BookingStatuses.Pending or BookingStatuses.Approved)
+                @if (booking.Status == BookingStatuses.Pending ||
+                    (booking.Status == BookingStatuses.Approved && User.IsInRole(UserRoles.Admin)))
                 {
                     <form method="post" asp-page-handler="Cancel" class="inline">
                         <input type="hidden" name="bookingId" value="@booking.Id" />
