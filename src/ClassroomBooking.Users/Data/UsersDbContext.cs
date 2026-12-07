@@ -19,7 +19,7 @@ public sealed class UsersDbContext : DbContext
         user.ToTable("Users");
         user.HasKey(item => item.Id);
         user.Property(item => item.FullName).HasMaxLength(128).IsRequired();
-        user.Property(item => item.Email).HasMaxLength(128).IsRequired();
+        user.Property(item => item.Email).HasMaxLength(128).IsRequired().UseCollation("NOCASE");
         user.Property(item => item.Role).HasMaxLength(32).IsRequired();
         user.HasIndex(item => item.Email).IsUnique();
 
