@@ -3,6 +3,7 @@ using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace ClassroomBooking.UnitTests;
@@ -45,5 +46,43 @@ public class UserServiceTests
             service.CreateUserAsync(new CreateUserRequest("Дубль П.П.", "petrov@edu.local", UserRoles.Student)));
 
         Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_WithValidPassword_ReturnsUser()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        await SetPasswordAsync(database, "petrov@edu.local", "Test123!");
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        var user = await service.AuthenticateAsync("petrov@edu.local", "Test123!");
+        Assert.NotNull(user);
+        Assert.Equal(UserRoles.Student, user!.Role);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_WithWrongPassword_ReturnsNull()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        await SetPasswordAsync(database, "petrov@edu.local", "Test123!");
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        var user = await service.AuthenticateAsync("petrov@edu.local", "Wrong123!");
+        Assert.Null(user);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_WithUnknownEmail_ReturnsNull()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        var user = await service.AuthenticateAsync("unknown@edu.local", "Test123!");
+        Assert.Null(user);
+    }
+
+    private static async Task SetPasswordAsync(SqliteTestDatabase<UsersDbContext> database, string email, string password)
+    {
+        await using var context = database.Factory.CreateDbContext();
+        var user = await context.Users.FirstAsync(item => item.Email == email);
+        user.PasswordHash = new PasswordHasher<UserEntity>().HashPassword(user, password);
+        await context.SaveChangesAsync();
     }
 }

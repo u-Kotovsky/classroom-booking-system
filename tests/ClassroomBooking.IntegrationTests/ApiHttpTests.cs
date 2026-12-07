@@ -87,6 +87,27 @@ public class ApiHttpTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task GetBookings_WhenAnonymous_ReturnsUnauthorized()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/bookings");
+        request.Headers.Add(TestAuthHandler.AnonymousHeader, "true");
+        var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApproveBooking_WhenNotAdmin_ReturnsForbidden()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var booking = await CreateBookingAsync(client);
+        var response = await PostWithRoleAsync(client, $"/api/bookings/{booking.Id}/approve", UserRoles.Teacher, TeacherId, body: null);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private static async Task<BookingDto> CreateBookingAsync(HttpClient client)
     {
         var start = DateTime.UtcNow.AddHours(1);
