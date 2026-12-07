@@ -46,7 +46,7 @@ BookingModule → IScheduleConflictService → ScheduleModule
 | Microsoft.AspNetCore.Mvc.Testing | 9.0.4 | Проверки HTTP-уровня |
 | xUnit | 2.9.2 | Модульное и интеграционное тестирование |
 | Git | — | Контроль версий |
-| Entity Framework Core, SQLite | не подключены | Постоянное хранение — следующий этап (ADR-003) |
+| Microsoft.EntityFrameworkCore.Sqlite | 9.0.4 | Постоянное хранение (SQLite) |
 | Microsoft.Extensions.Identity.Core | 9.0.4 | Хэширование паролей (PasswordHasher) |
 | Cookie Authentication | в составе ASP.NET Core | Аутентификация веб-интерфейса и API |
 

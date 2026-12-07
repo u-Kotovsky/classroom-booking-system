@@ -77,7 +77,7 @@ dotnet run --project src/ClassroomBooking.Api
 | Пользователи | `/Admin/Users` | Admin |
 | Вход / выход | `/Account/Login`, `/Account/Logout` | все |
 
-Учебные учетные записи (пароли создаются при первом запуске):
+Учебные учетные записи (пароли создаются только при запуске в Development):
 
 | Роль | E-mail | Пароль |
 |---|---|---|
@@ -124,7 +124,7 @@ classroom-booking-system/
 
 ## API
 
-Документ OpenAPI: `http://localhost:5286/openapi/v1.json`.
+Документ OpenAPI (только в Development): `http://localhost:5286/openapi/v1.json`.
 Полный перечень точек входа и кодов ошибок — `docs/contracts.md` §15.
 
 Начальные данные (создаются при запуске):
@@ -137,19 +137,15 @@ classroom-booking-system/
 | Преподаватель | `22222222-2222-4222-8222-222222222222` |
 | Студент | `33333333-3333-4333-8333-333333333333` |
 
-Пример создания заявки (тοлькο для неаутентифициpoванных GΕΤ-эндпoинтов):
+Пример анонимного запроса каталога:
 
 ```powershell
-$body = @{
-    userId      = '33333333-3333-4333-8333-333333333333'
-    classroomId = 'a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f'
-    startTime   = (Get-Date).ToUniversalTime().AddHours(1).ToString('o')
-    endTime     = (Get-Date).ToUniversalTime().AddHours(2).ToString('o')
-    purpose     = 'Lesson'
-} | ConvertTo-Json
-
-Invoke-RestMethod 'http://localhost:5286/api/bookings' -Method Post -Body $body -ContentType 'application/json'
+Invoke-RestMethod 'http://localhost:5286/api/classrooms'
 ```
 
+`POST /api/bookings` требует входа: выполните вход через `/Account/Login`
+и передавайте cookie сессии (`-WebSession`).
+
 Хранение данных — SQLite через EF Core (`app.db` в каталоге запуска).
-При первом запуске применяются миграции и создаются пароли учебных записей.
+Миграции применяются при старте. Учебные пароли создаются только в Development;
+в Production пароль администратора задаётся переменной окружения `Bootstrap__AdminPassword`.

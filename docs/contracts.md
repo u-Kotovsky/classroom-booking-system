@@ -748,8 +748,6 @@ Task<BookingDto> RejectBookingAsync(RejectBookingRequest request, CancellationTo
 | `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
 | `GET` | `/openapi/v1.json` | Документ OpenAPI |
 
-Аутентификация не реализована: `isAdmin` и `AdminId` пока передаются клиентом (риск зафиксирован в отчёте этапа 5, §9).
-
 ## 15.6. Правила времени
 
 Все интервалы хранятся и сравниваются в UTC (`ContractTime`).
