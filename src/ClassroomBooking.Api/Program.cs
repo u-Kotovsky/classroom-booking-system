@@ -92,6 +92,11 @@ builder.Services.AddSingleton<IBookingService, BookingService>();
 var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error");
+    app.UseHsts();
+}
 app.UseAuthentication();
 app.UseAuthorization();
 
