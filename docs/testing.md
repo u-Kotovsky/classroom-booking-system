@@ -139,13 +139,14 @@ dotnet test
 
 ### 15.5. Проверки этапа разработки приложения
 
-Модульные тесты (`ClassroomBooking.UnitTests`, 19):
-- `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 6;
-- `UserServiceTests` — 7 (включая создание пользователя с паролем и вход);
+Модульные тесты (`ClassroomBooking.UnitTests`, 23):
+- `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 7;
+- `UserServiceTests` — 10 (включая создание с паролем и смену пароля);
 - `ContractTimeTests` — 3.
 
-Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 33):
+Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 37):
 - `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
-- `BookingConsistencyIntegrationTests` — 8; `ApiHttpTests` — 9.
+- `BookingConsistencyIntegrationTests` — 8; `ApiHttpTests` — 10;
+- `CookieAuthHttpTests` — 3 (реальная cookie-схема без подмены).
 
-Итог: 52 автоматических теста, все успешны.
+Итог: 60 автоматических тестов, все успешны.
