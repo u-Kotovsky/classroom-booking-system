@@ -10,7 +10,10 @@
 ## Решение
 Взаимодействие модулей выполняется через публичные интерфейсы и DTO:
 
-    BookingModule → IScheduleConflictService → ScheduleModule
+```mermaid
+flowchart LR
+    A[BookingModule] --> B[IScheduleConflictService] --> C[ScheduleModule]
+```
 
 ## Последствия
 Положительные: слабая связанность, простота тестирования,
