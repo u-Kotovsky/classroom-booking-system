@@ -76,6 +76,7 @@ dotnet run --project src/ClassroomBooking.Api
 | Управление аудиториями | `/Admin/Classrooms` | Admin |
 | Пользователи | `/Admin/Users` | Admin |
 | Вход / выход | `/Account/Login`, `/Account/Logout` | все |
+| Смена пароля | `/Account/ChangePassword` | вход |
 
 Учебные учетные записи (пароли создаются только при запуске в Development):
 

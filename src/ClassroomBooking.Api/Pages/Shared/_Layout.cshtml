@@ -39,6 +39,7 @@
         @if (User.Identity?.IsAuthenticated == true)
         {
             <span>@User.Identity.Name</span>
+            <a asp-page="/Account/ChangePassword">Сменить пароль</a>
             <form asp-page="/Account/Logout" method="post" class="inline">
                 <button type="submit">Выйти</button>
             </form>

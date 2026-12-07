@@ -94,4 +94,40 @@ public class UserServiceTests
         user.PasswordHash = new PasswordHasher<UserEntity>().HashPassword(user, password);
         await context.SaveChangesAsync();
     }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithCorrectCurrentPassword_AllowsNewPassword()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
+        var user = await service.AuthenticateAsync("sidorov@edu.local", "Pass123!");
+        await service.ChangePasswordAsync(user!.Id, "Pass123!", "NewPass123!");
+        Assert.Null(await service.AuthenticateAsync("sidorov@edu.local", "Pass123!"));
+        Assert.NotNull(await service.AuthenticateAsync("sidorov@edu.local", "NewPass123!"));
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithWrongCurrentPassword_ThrowsForbidden()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
+        var user = await service.AuthenticateAsync("sidorov@edu.local", "Pass123!");
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            service.ChangePasswordAsync(user!.Id, "Wrong123!", "NewPass123!"));
+        Assert.Equal(ErrorCodes.Forbidden, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithShortNewPassword_ThrowsInvalidRequest()
+    {
+        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
+        await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
+        var user = await service.AuthenticateAsync("sidorov@edu.local", "Pass123!");
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            service.ChangePasswordAsync(user!.Id, "Pass123!", "short"));
+        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
 }

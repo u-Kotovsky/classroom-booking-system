@@ -152,6 +152,45 @@ public sealed class UserService : IUserService, IAuthService
         return user.ToDto();
     }
 
+    public async Task ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (userId == Guid.Empty ||
+            string.IsNullOrEmpty(currentPassword) ||
+            string.IsNullOrEmpty(newPassword) || newPassword.Length < 8)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var user = await context.Users.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+        if (user is null)
+        {
+            throw new ContractOperationException(ErrorCodes.UserNotFound);
+        }
+        if (string.IsNullOrEmpty(user.PasswordHash) ||
+            _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword) == PasswordVerificationResult.Failed)
+        {
+            LogPasswordChangeRejection(ErrorCodes.Forbidden);
+            throw new ContractOperationException(ErrorCodes.Forbidden);
+        }
+        user.PasswordHash = _passwordHasher.HashPassword(user, newPassword);
+        await context.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation(
+            "Password changed: {Operation} {Result} UserId={UserId}",
+            "ChangePassword", "Success", user.Id);
+    }
+
+    private void LogPasswordChangeRejection(string errorCode)
+    {
+        _logger.LogWarning(
+            "Password change rejected: {Operation} {Result} ErrorCode={ErrorCode}",
+            "ChangePassword", "Rejected", errorCode);
+    }
+
     private void LogRejection(string errorCode)
     {
         _logger.LogWarning(

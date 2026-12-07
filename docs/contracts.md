@@ -685,6 +685,7 @@ public interface IUserService
     Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default);
     Task<UserDto?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
+    Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken cancellationToken = default)
 }
 
 public interface IScheduleQueryService
@@ -781,5 +782,6 @@ Task<BookingDto> RejectBookingAsync(RejectBookingRequest request, CancellationTo
 | Подтверждение, отклонение, отмена любой заявки | роль Admin |
 | Список всех заявок | роль Admin |
 | Управление аудиториями и пользователями | роль Admin |
+| Смена своего пароля | аутентифицирован |
 
 Для запросов `/api/*` вместо перенаправления на страницу входа возвращаются `401` и `403`.

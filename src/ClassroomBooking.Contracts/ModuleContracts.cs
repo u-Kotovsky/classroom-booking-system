@@ -34,6 +34,12 @@ public interface IUserService
     Task<UserDto> CreateUserAsync(
         CreateUserRequest request,
         CancellationToken cancellationToken = default);
+
+    Task ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IScheduleQueryService
