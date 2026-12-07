@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using ClassroomBooking.Api.Infrastructure;
 using ClassroomBooking.Bookings;
 using ClassroomBooking.Bookings.Data;
@@ -9,10 +10,9 @@ using ClassroomBooking.Schedule.Data;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -171,7 +171,10 @@ static async Task SeedDefaultPasswordsAsync(IServiceProvider services)
 static async Task SeedAdminPasswordAsync(IServiceProvider services, IConfiguration configuration)
 {
     var password = configuration["Bootstrap:AdminPassword"];
-    if (string.IsNullOrEmpty(password)) return;
+    if (string.IsNullOrEmpty(password))
+    {
+        return;
+    }
     var factory = services.GetRequiredService<IDbContextFactory<UsersDbContext>>();
     var hasher = services.GetRequiredService<IPasswordHasher<UserEntity>>();
     await using var context = await factory.CreateDbContextAsync();
