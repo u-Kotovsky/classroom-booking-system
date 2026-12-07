@@ -1,5 +1,6 @@
 using ClassroomBooking.Contracts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 
 namespace ClassroomBooking.Api.Controllers;
 
@@ -18,6 +19,7 @@ public sealed class ClassroomsController : ControllerBase
         _scheduleQueryService = scheduleQueryService;
     }
 
+    [AllowAnonymous]
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ClassroomDto>>> GetAll(
         [FromQuery] string? building,
@@ -31,6 +33,7 @@ public sealed class ClassroomsController : ControllerBase
         return Ok(classrooms);
     }
 
+    [AllowAnonymous]
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ClassroomDto>> GetById(
         Guid id,
@@ -46,6 +49,7 @@ public sealed class ClassroomsController : ControllerBase
         return Ok(classroom);
     }
 
+    [AllowAnonymous]
     [HttpGet("{id:guid}/schedule")]
     public async Task<ActionResult<IReadOnlyList<ScheduleSlotDto>>> GetSchedule(
         Guid id,
@@ -64,6 +68,7 @@ public sealed class ClassroomsController : ControllerBase
         return Ok(slots);
     }
 
+    [Authorize(Roles = UserRoles.Admin)]
     [HttpPost]
     public async Task<ActionResult<ClassroomDto>> Create(
         CreateClassroomRequest request,
@@ -73,6 +78,7 @@ public sealed class ClassroomsController : ControllerBase
         return Created($"/api/classrooms/{created.Id}", created);
     }
 
+    [Authorize(Roles = UserRoles.Admin)]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ClassroomDto>> Update(
         Guid id,
@@ -83,6 +89,7 @@ public sealed class ClassroomsController : ControllerBase
         return Ok(updated);
     }
 
+    [Authorize(Roles = UserRoles.Admin)]
     [HttpPatch("{id:guid}/status")]
     public async Task<ActionResult<ClassroomDto>> SetStatus(
         Guid id,

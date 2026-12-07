@@ -1,8 +1,10 @@
 using ClassroomBooking.Contracts;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ClassroomBooking.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/users")]
 public sealed class UsersController : ControllerBase
@@ -36,6 +38,7 @@ public sealed class UsersController : ControllerBase
         return Ok(user);
     }
 
+    [Authorize(Roles = UserRoles.Admin)]
     [HttpPost]
     public async Task<ActionResult<UserDto>> Create(
         CreateUserRequest request,

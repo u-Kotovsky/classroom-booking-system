@@ -1,8 +1,11 @@
+using ClassroomBooking.Api.Infrastructure;
 using ClassroomBooking.Contracts;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ClassroomBooking.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/bookings")]
 public sealed class BookingsController : ControllerBase
@@ -19,11 +22,14 @@ public sealed class BookingsController : ControllerBase
         CreateBookingRequest request,
         CancellationToken cancellationToken)
     {
-        var booking = await _bookingService.CreateBookingAsync(request, cancellationToken);
+        var booking = await _bookingService.CreateBookingAsync(
+            request with { UserId = User.GetUserId() },
+            cancellationToken);
         return Created($"/api/bookings/{booking.Id}", booking);
     }
 
     [HttpGet]
+    [Authorize(Roles = UserRoles.Admin)]
     public async Task<ActionResult<IReadOnlyList<BookingDto>>> GetAll(CancellationToken cancellationToken)
     {
         var bookings = await _bookingService.GetAllBookingsAsync(cancellationToken);
@@ -36,6 +42,10 @@ public sealed class BookingsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var booking = await _bookingService.GetBookingAsync(id, cancellationToken);
+        if (!User.IsInRole(UserRoles.Admin) && booking.UserId != User.GetUserId())
+        {
+            throw new ContractOperationException(ErrorCodes.Forbidden);
+        }
         return Ok(booking);
     }
 
@@ -44,40 +54,48 @@ public sealed class BookingsController : ControllerBase
         Guid userId,
         CancellationToken cancellationToken)
     {
+        if (!User.IsInRole(UserRoles.Admin) && userId != User.GetUserId())
+        {
+            throw new ContractOperationException(ErrorCodes.Forbidden);
+        }
         var bookings = await _bookingService.GetUserBookingsAsync(userId, cancellationToken);
         return Ok(bookings);
     }
 
     [HttpPost("{id:guid}/approve")]
+    [Authorize(Roles = UserRoles.Admin)]
     public async Task<ActionResult<BookingDto>> Approve(
         Guid id,
-        ApproveBookingRequest request,
         CancellationToken cancellationToken)
     {
-        var approveRequest = request with { BookingId = id };
-        var booking = await _bookingService.ApproveBookingAsync(approveRequest, cancellationToken);
+        var booking = await _bookingService.ApproveBookingAsync(
+            new ApproveBookingRequest(id, User.GetUserId()),
+            cancellationToken);
         return Ok(booking);
     }
 
     [HttpPost("{id:guid}/reject")]
+    [Authorize(Roles = UserRoles.Admin)]
     public async Task<ActionResult<BookingDto>> Reject(
         Guid id,
-        RejectBookingRequest request,
         CancellationToken cancellationToken)
     {
-        var rejectRequest = request with { BookingId = id };
-        var booking = await _bookingService.RejectBookingAsync(rejectRequest, cancellationToken);
+        var booking = await _bookingService.RejectBookingAsync(
+            new RejectBookingRequest(id, User.GetUserId()),
+            cancellationToken);
         return Ok(booking);
     }
 
     [HttpPost("{id:guid}/cancel")]
     public async Task<ActionResult<BookingDto>> Cancel(
         Guid id,
-        [FromQuery] Guid userId,
-        [FromQuery] bool isAdmin,
         CancellationToken cancellationToken)
     {
-        var booking = await _bookingService.CancelBookingAsync(id, userId, isAdmin, cancellationToken);
+        var booking = await _bookingService.CancelBookingAsync(
+            id,
+            User.GetUserId(),
+            User.IsInRole(UserRoles.Admin),
+            cancellationToken);
         return Ok(booking);
     }
 }

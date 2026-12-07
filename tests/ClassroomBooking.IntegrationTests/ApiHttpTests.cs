@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using ClassroomBooking.Contracts;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace ClassroomBooking.IntegrationTests;
@@ -10,6 +9,7 @@ public class ApiHttpTests
 {
     private static readonly Guid RoomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f");
     private static readonly Guid StudentId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+    private static readonly Guid TeacherId = Guid.Parse("22222222-2222-4222-8222-222222222222");
     private static readonly Guid AdminId = Guid.Parse("11111111-1111-4111-8111-111111111111");
 
     [Fact]
@@ -17,9 +17,7 @@ public class ApiHttpTests
     {
         using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
-
         var rooms = await client.GetFromJsonAsync<List<ClassroomDto>>("/api/classrooms");
-
         Assert.NotNull(rooms);
         Assert.Equal(4, rooms.Count);
     }
@@ -30,16 +28,11 @@ public class ApiHttpTests
         using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
         var booking = await CreateBookingAsync(client);
-
-        var response = await client.PostAsJsonAsync(
-            $"/api/bookings/{booking.Id}/approve",
-            new ApproveBookingRequest(booking.Id, AdminId));
-
+        var response = await PostWithRoleAsync(client, $"/api/bookings/{booking.Id}/approve", UserRoles.Admin, AdminId, body: null);
         var approved = await response.Content.ReadFromJsonAsync<BookingDto>();
-
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(approved);
-        Assert.Equal(BookingStatuses.Approved, approved.Status);
+        Assert.Equal(BookingStatuses.Approved, approved!.Status);
     }
 
     [Fact]
@@ -48,17 +41,12 @@ public class ApiHttpTests
         using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
         var booking = await CreateBookingAsync(client);
-        await client.PostAsJsonAsync(
-            $"/api/bookings/{booking.Id}/approve",
-            new ApproveBookingRequest(booking.Id, AdminId));
-
+        await PostWithRoleAsync(client, $"/api/bookings/{booking.Id}/approve", UserRoles.Admin, AdminId, body: null);
         var start = DateTime.UtcNow.AddHours(1);
         var response = await client.PostAsJsonAsync(
             "/api/bookings",
             new CreateBookingRequest(StudentId, RoomId, start, start.AddHours(1), "Lesson"));
-
         var body = await response.Content.ReadAsStringAsync();
-
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains(ErrorCodes.ScheduleConflict, body);
     }
@@ -68,9 +56,7 @@ public class ApiHttpTests
     {
         using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
-
         var response = await client.GetAsync($"/api/bookings/{Guid.NewGuid()}");
-
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -79,10 +65,26 @@ public class ApiHttpTests
     {
         using var factory = new ApiTestFactory();
         var client = factory.CreateClient();
-
         var response = await client.GetAsync("/openapi/v1.json");
-
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnyRequest_ReturnsCorrelationIdHeader()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var response = await client.GetAsync("/api/classrooms");
+        Assert.True(response.Headers.Contains("X-Correlation-Id"));
+    }
+
+    [Fact]
+    public async Task GetAllBookings_WhenStudent_ReturnsForbidden()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var response = await client.GetAsync("/api/bookings");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     private static async Task<BookingDto> CreateBookingAsync(HttpClient client)
@@ -91,21 +93,26 @@ public class ApiHttpTests
         var response = await client.PostAsJsonAsync(
             "/api/bookings",
             new CreateBookingRequest(StudentId, RoomId, start, start.AddHours(1), "Lesson"));
-
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var booking = await response.Content.ReadFromJsonAsync<BookingDto>();
         Assert.NotNull(booking);
-        return booking;
+        return booking!;
     }
 
-    [Fact]
-    public async Task AnyRequest_ReturnsCorrelationIdHeader()
+    private static Task<HttpResponseMessage> PostWithRoleAsync(
+        HttpClient client,
+        string url,
+        string role,
+        Guid userId,
+        object? body)
     {
-        using var factory = new ApiTestFactory();
-        var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/api/classrooms");
-
-        Assert.True(response.Headers.Contains("X-Correlation-Id"));
+        var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Headers.Add(TestAuthHandler.RoleHeader, role);
+        request.Headers.Add(TestAuthHandler.UserIdHeader, userId.ToString());
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+        return client.SendAsync(request);
     }
 }
