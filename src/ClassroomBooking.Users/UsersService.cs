@@ -1,8 +1,8 @@
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Users.Data;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.AspNetCore.Identity;
 
 namespace ClassroomBooking.Users;
 

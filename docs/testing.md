@@ -141,11 +141,11 @@ dotnet test
 Модульные тесты (`ClassroomBooking.UnitTests`, 11):
 - `ScheduleServiceTests` — 3 проверки расписания;
 - `ClassroomServiceTests` — фильтрация, состояние аудитории, смена состояния, недопустимое состояние, недопустимая вместимость;
-- `UserServiceTests` — роль начального пользователя, недопустимая роль, дубль e-mail.
+- `UserServiceTests` — роль начального пользователя, недопустимая роль, дубль e-mail, вход по паролю (успех, неверный пароль, неизвестный e-mail).
 
 Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 18):
 - `BookingScheduleIntegrationTests` — 4 проверки основного цикла;
 - `BookingRulesIntegrationTests` — `FORBIDDEN`, `INVALID_BOOKING_STATUS`, `BOOKING_NOT_FOUND`, отклонение заявки, `CLASSROOM_UNAVAILABLE`, `USER_NOT_FOUND`, `INVALID_REQUEST`, идемпотентность освобождения слота, параллельное резервирование;
-- `ApiHttpTests` — каталог по HTTP, создание и подтверждение, конфликт `409` с `errorCode`, отсутствие заявки `404`, публикация OpenAPI.
+- `ApiHttpTests` — каталог по HTTP, создание и подтверждение, конфликт `409` с `errorCode`, отсутствие заявки `404`, публикация OpenAPI, ролевой доступ (403), анонимный доступ (401).
 
-Итог: 29 автоматических тестов, все успешны.
+Итог: 50 автоматических тестов, все успешны.

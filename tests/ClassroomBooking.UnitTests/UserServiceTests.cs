@@ -1,9 +1,9 @@
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace ClassroomBooking.UnitTests;

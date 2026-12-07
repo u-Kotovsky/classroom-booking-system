@@ -386,7 +386,7 @@ public sealed class BookingService : IBookingService
             errorCode);
     }
 
-        private async Task EnsureAdminAsync(Guid adminId, string operation, CancellationToken cancellationToken)
+    private async Task EnsureAdminAsync(Guid adminId, string operation, CancellationToken cancellationToken)
     {
         if (adminId == Guid.Empty)
         {
