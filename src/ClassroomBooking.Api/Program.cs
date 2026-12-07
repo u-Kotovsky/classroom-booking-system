@@ -9,6 +9,7 @@ using ClassroomBooking.Schedule.Data;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -43,7 +44,10 @@ builder.Services.AddSingleton<IScheduleReleaseService>(sp => sp.GetRequiredServi
 builder.Services.AddSingleton<IScheduleQueryService>(sp => sp.GetRequiredService<ScheduleService>());
 
 builder.Services.AddSingleton<IClassroomService, ClassroomService>();
-builder.Services.AddSingleton<IUserService, UserService>();
+builder.Services.AddSingleton<IPasswordHasher<UserEntity>, PasswordHasher<UserEntity>>();
+builder.Services.AddSingleton<UserService>();
+builder.Services.AddSingleton<IUserService>(sp => sp.GetRequiredService<UserService>());
+builder.Services.AddSingleton<IAuthService>(sp => sp.GetRequiredService<UserService>());
 builder.Services.AddSingleton<IBookingService, BookingService>();
 
 var app = builder.Build();
@@ -54,6 +58,8 @@ await MigrateAsync<ClassroomsDbContext>(app.Services);
 await MigrateAsync<UsersDbContext>(app.Services);
 await MigrateAsync<ScheduleDbContext>(app.Services);
 await MigrateAsync<BookingsDbContext>(app.Services);
+
+await SeedDefaultPasswordsAsync(app.Services);
 
 app.MapOpenApi();
 app.MapControllers();
@@ -66,6 +72,28 @@ static async Task MigrateAsync<TContext>(IServiceProvider services)
     var factory = services.GetRequiredService<IDbContextFactory<TContext>>();
     await using var context = await factory.CreateDbContextAsync();
     await context.Database.MigrateAsync();
+}
+
+static async Task SeedDefaultPasswordsAsync(IServiceProvider services)
+{
+    var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["admin@edu.local"] = "Admin123!",
+        ["ivanov@edu.local"] = "Teacher123!",
+        ["petrov@edu.local"] = "Student123!"
+    };
+    var factory = services.GetRequiredService<IDbContextFactory<UsersDbContext>>();
+    var hasher = services.GetRequiredService<IPasswordHasher<UserEntity>>();
+    await using var context = await factory.CreateDbContextAsync();
+    var users = await context.Users.ToListAsync();
+    foreach (var user in users)
+    {
+        if (string.IsNullOrEmpty(user.PasswordHash) && defaults.TryGetValue(user.Email, out var password))
+        {
+            user.PasswordHash = hasher.HashPassword(user, password);
+        }
+    }
+    await context.SaveChangesAsync();
 }
 
 public partial class Program;

@@ -44,3 +44,11 @@ public interface IScheduleQueryService
         DateTime? rangeEnd = null,
         CancellationToken cancellationToken = default);
 }
+
+public interface IAuthService
+{
+    Task<UserDto?> AuthenticateAsync(
+        string email,
+        string password,
+        CancellationToken cancellationToken = default);
+}

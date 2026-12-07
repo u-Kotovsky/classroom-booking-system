@@ -7,6 +7,8 @@ using ClassroomBooking.Schedule.Data;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace ClassroomBooking.IntegrationTests;
 
@@ -38,7 +40,7 @@ internal sealed class IntegrationTestContext : IDisposable
 
         Schedule = new ScheduleService(_scheduleDatabase.Factory, LoggerFactory.CreateLogger<ScheduleService>());
         Classrooms = new ClassroomService(_classroomsDatabase.Factory, LoggerFactory.CreateLogger<ClassroomService>());
-        Users = new UserService(_usersDatabase.Factory, LoggerFactory.CreateLogger<UserService>());
+        Users = new UserService(_usersDatabase.Factory, LoggerFactory.CreateLogger<UserService>(), new PasswordHasher<UserEntity>());
         Bookings = new BookingService(
             _bookingsDatabase.Factory,
             Schedule,

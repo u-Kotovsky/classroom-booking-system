@@ -2,6 +2,7 @@ using ClassroomBooking.Contracts;
 using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.AspNetCore.Identity;
 using Xunit;
 
 namespace ClassroomBooking.UnitTests;
@@ -14,7 +15,7 @@ public class UserServiceTests
     public async Task GetUserAsync_WithSeedStudent_ReturnsStudentRole()
     {
         using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
-        var service = new UserService(database.Factory, NullLogger<UserService>.Instance);
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var user = await service.GetUserAsync(StudentId);
 
@@ -26,7 +27,7 @@ public class UserServiceTests
     public async Task CreateUserAsync_WithUnknownRole_ThrowsInvalidUserRole()
     {
         using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
-        var service = new UserService(database.Factory, NullLogger<UserService>.Instance);
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
             service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", "Guest")));
@@ -38,7 +39,7 @@ public class UserServiceTests
     public async Task CreateUserAsync_WithExistingEmail_ThrowsInvalidRequest()
     {
         using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
-        var service = new UserService(database.Factory, NullLogger<UserService>.Instance);
+        var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
             service.CreateUserAsync(new CreateUserRequest("Дубль П.П.", "petrov@edu.local", UserRoles.Student)));

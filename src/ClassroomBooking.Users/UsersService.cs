@@ -2,17 +2,20 @@ using ClassroomBooking.Contracts;
 using ClassroomBooking.Users.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Identity;
 
 namespace ClassroomBooking.Users;
 
-public sealed class UserService : IUserService
+public sealed class UserService : IUserService, IAuthService
 {
     private readonly IDbContextFactory<UsersDbContext> _contextFactory;
     private readonly ILogger<UserService> _logger;
+    private readonly IPasswordHasher<UserEntity> _passwordHasher;
 
     public UserService(
         IDbContextFactory<UsersDbContext> contextFactory,
-        ILogger<UserService> logger)
+        ILogger<UserService> logger,
+        IPasswordHasher<UserEntity> passwordHasher)
     {
         _contextFactory = contextFactory;
         _logger = logger;
@@ -100,6 +103,41 @@ public sealed class UserService : IUserService
             "CreateUser", "Success", entity.Id, entity.Role);
 
         return entity.ToDto();
+    }
+
+    public async Task<UserDto?> AuthenticateAsync(
+        string email,
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+        {
+            return null;
+        }
+        var normalized = email.Trim().ToLowerInvariant();
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var user = await context.Users
+            .FirstOrDefaultAsync(item => item.Email.ToLower() == normalized, cancellationToken);
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
+        {
+            _logger.LogWarning(
+                "Authentication rejected: {Operation} {Result} ErrorCode={ErrorCode}",
+                "Authenticate", "Rejected", ErrorCodes.Forbidden);
+            return null;
+        }
+        var verification = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password);
+        if (verification == PasswordVerificationResult.Failed)
+        {
+            _logger.LogWarning(
+                "Authentication rejected: {Operation} {Result} ErrorCode={ErrorCode}",
+                "Authenticate", "Rejected", ErrorCodes.Forbidden);
+            return null;
+        }
+        _logger.LogInformation(
+            "Authentication success: {Operation} {Result} UserId={UserId} Role={Role}",
+            "Authenticate", "Success", user.Id, user.Role);
+        return user.ToDto();
     }
 
     private void LogRejection(string errorCode)
