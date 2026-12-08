@@ -59,14 +59,15 @@
 
 ### Сценарий 1. Успешное создание и подтверждение заявки
 
-```text
-BookingModule
-    ↓
-ScheduleModule (проверка)
-    ↓
-BookingModule
-    ↓
-ScheduleModule (резервирование)
+```mermaid
+sequenceDiagram
+    participant B as BookingModule
+    participant S as ScheduleModule
+    B->>S: Проверка доступности
+    S-->>B: Результат проверки
+    B->>B: Создание заявки
+    B->>S: Резервирование слота
+    S-->>B: Подтверждение резервирования
 ```
 
 Ожидается:
@@ -135,3 +136,17 @@ dotnet test
 - `StartTime`;
 - `EndTime`;
 - `ErrorCode` для отрицательных сценариев.
+
+### 15.5. Проверки этапа разработки приложения
+
+Модульные тесты (`ClassroomBooking.UnitTests`, 23):
+- `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 7;
+- `UserServiceTests` — 10 (включая создание с паролем и смену пароля);
+- `ContractTimeTests` — 3.
+
+Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 37):
+- `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
+- `BookingConsistencyIntegrationTests` — 8; `ApiHttpTests` — 10;
+- `CookieAuthHttpTests` — 3 (реальная cookie-схема без подмены).
+
+Итог: 60 автоматических тестов, все успешны.

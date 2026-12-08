@@ -1,0 +1,40 @@
+@page
+@model ClassroomBooking.Api.Pages.Admin.BookingsModel
+@{
+    ViewData["Title"] = "Все заявки";
+}
+<h1>Все заявки</h1>
+<table>
+    <tr><th>Пользователь</th><th>Аудитория</th><th>Начало (UTC)</th><th>Конец (UTC)</th><th>Цель</th><th>Статус</th><th>Действия</th></tr>
+    @foreach (var booking in Model.Bookings)
+    {
+        <tr>
+            <td>@Model.UserName(booking.UserId)</td>
+            <td>@Model.ClassroomName(booking.ClassroomId)</td>
+            <td>@booking.StartTime.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@booking.EndTime.ToString("yyyy-MM-dd HH:mm")</td>
+            <td>@booking.Purpose</td>
+            <td>@booking.Status</td>
+            <td>
+                @if (booking.Status == BookingStatuses.Pending)
+                {
+                    <form method="post" asp-page-handler="Approve" class="inline">
+                        <input type="hidden" name="bookingId" value="@booking.Id" />
+                        <button type="submit">Подтвердить</button>
+                    </form>
+                    <form method="post" asp-page-handler="Reject" class="inline">
+                        <input type="hidden" name="bookingId" value="@booking.Id" />
+                        <button type="submit">Отклонить</button>
+                    </form>
+                }
+                @if (booking.Status == BookingStatuses.Approved)
+                {
+                    <form method="post" asp-page-handler="Cancel" class="inline">
+                        <input type="hidden" name="bookingId" value="@booking.Id" />
+                        <button type="submit">Отменить</button>
+                    </form>
+                }
+            </td>
+        </tr>
+    }
+</table>

@@ -1,10 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using ClassroomBooking.Bookings;
 using ClassroomBooking.Contracts;
-using ClassroomBooking.Schedule;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -12,170 +6,81 @@ namespace ClassroomBooking.IntegrationTests;
 
 public class BookingScheduleIntegrationTests
 {
+    private static readonly Guid ClassroomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f");
+    private static readonly Guid StudentId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+    private static readonly Guid AdminId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+
     [Fact]
     public async Task CreateBooking_WhenSlotFree_ReturnsPendingAndLogsSuccess()
     {
-        using var context = CreateContext();
+        using var context = new IntegrationTestContext();
+        var start = DateTime.UtcNow.AddHours(1);
 
-        var request = new CreateBookingRequest(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            DateTime.UtcNow,
-            DateTime.UtcNow.AddHours(1),
-            "Учебное занятие");
+        var booking = await context.Bookings.CreateBookingAsync(
+            new CreateBookingRequest(StudentId, ClassroomId, start, start.AddHours(1), "Учебное занятие"));
 
-        var booking = await context.BookingService.CreateBookingAsync(request);
-
-        Assert.Equal("Pending", booking.Status);
-        Assert.True(HasLog(context.Provider, LogLevel.Information, "CreateBooking", "Success"));
+        Assert.Equal(BookingStatuses.Pending, booking.Status);
+        Assert.True(context.HasLog(LogLevel.Information, "CreateBooking", "Success"));
     }
 
     [Fact]
     public async Task CreateBooking_WhenSlotBusy_ReturnsScheduleConflictAndLogsWarning()
     {
-        using var context = CreateContext();
+        using var context = new IntegrationTestContext();
+        var start = DateTime.UtcNow.AddHours(1);
+        var end = start.AddHours(1);
 
-        var classroomId = Guid.NewGuid();
-        var startTime = DateTime.UtcNow;
-        var endTime = startTime.AddHours(1);
+        var firstBooking = await context.Bookings.CreateBookingAsync(
+            new CreateBookingRequest(StudentId, ClassroomId, start, end, "Первое занятие"));
 
-        var firstBooking = await context.BookingService.CreateBookingAsync(
-            new CreateBookingRequest(
-                Guid.NewGuid(),
-                classroomId,
-                startTime,
-                endTime,
-                "Первое занятие"));
-
-        await context.BookingService.ApproveBookingAsync(
-            new ApproveBookingRequest(firstBooking.Id, Guid.NewGuid()));
+        await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(firstBooking.Id, AdminId));
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
-            context.BookingService.CreateBookingAsync(
-                new CreateBookingRequest(
-                    Guid.NewGuid(),
-                    classroomId,
-                    startTime.AddMinutes(30),
-                    endTime.AddMinutes(30),
-                    "Второе занятие")));
+            context.Bookings.CreateBookingAsync(
+                new CreateBookingRequest(StudentId, ClassroomId, start.AddMinutes(30), end.AddMinutes(30), "Второе занятие")));
 
-        Assert.Equal("SCHEDULE_CONFLICT", exception.ErrorCode);
-        Assert.True(HasLog(context.Provider, LogLevel.Warning, "CheckAvailability", "Rejected", "SCHEDULE_CONFLICT"));
-        Assert.True(HasLog(context.Provider, LogLevel.Warning, "CreateBooking", "Rejected", "SCHEDULE_CONFLICT"));
+        Assert.Equal(ErrorCodes.ScheduleConflict, exception.ErrorCode);
+        Assert.True(context.HasLog(LogLevel.Warning, "CheckAvailability", "Rejected", ErrorCodes.ScheduleConflict));
+        Assert.True(context.HasLog(LogLevel.Warning, "CreateBooking", "Rejected", ErrorCodes.ScheduleConflict));
     }
 
     [Fact]
     public async Task ApproveBooking_ReservesSlotAndChangesStatusToApproved()
     {
-        using var context = CreateContext();
+        using var context = new IntegrationTestContext();
+        var start = DateTime.UtcNow.AddHours(1);
 
-        var booking = await context.BookingService.CreateBookingAsync(
-            new CreateBookingRequest(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                DateTime.UtcNow,
-                DateTime.UtcNow.AddHours(1),
-                "Лабораторная работа"));
+        var booking = await context.Bookings.CreateBookingAsync(
+            new CreateBookingRequest(StudentId, ClassroomId, start, start.AddHours(1), "Лабораторная работа"));
 
-        var approved = await context.BookingService.ApproveBookingAsync(
-            new ApproveBookingRequest(booking.Id, Guid.NewGuid()));
+        var approved = await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
+        var stored = await context.Bookings.GetBookingAsync(booking.Id);
 
-        Assert.Equal("Approved", approved.Status);
-        Assert.True(HasLog(context.Provider, LogLevel.Information, "ReserveSlot", "Success"));
-        Assert.True(HasLog(context.Provider, LogLevel.Information, "ApproveBooking", "Success"));
+        Assert.Equal(BookingStatuses.Approved, approved.Status);
+        Assert.Equal(BookingStatuses.Approved, stored.Status);
+        Assert.True(context.HasLog(LogLevel.Information, "ReserveSlot", "Success"));
+        Assert.True(context.HasLog(LogLevel.Information, "ApproveBooking", "Success"));
     }
 
     [Fact]
     public async Task CancelBooking_ReleasesSlotAndChangesStatusToCancelled()
     {
-        using var context = CreateContext();
+        using var context = new IntegrationTestContext();
+        var start = DateTime.UtcNow.AddHours(1);
+        var end = start.AddHours(1);
 
-        var classroomId = Guid.NewGuid();
-        var startTime = DateTime.UtcNow;
-        var endTime = startTime.AddHours(1);
+        var booking = await context.Bookings.CreateBookingAsync(
+            new CreateBookingRequest(StudentId, ClassroomId, start, end, "Семинар"));
 
-        var booking = await context.BookingService.CreateBookingAsync(
-            new CreateBookingRequest(
-                Guid.NewGuid(),
-                classroomId,
-                startTime,
-                endTime,
-                "Семинар"));
+        await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
 
-        await context.BookingService.ApproveBookingAsync(
-            new ApproveBookingRequest(booking.Id, Guid.NewGuid()));
+        var cancelled = await context.Bookings.CancelBookingAsync(booking.Id, AdminId, isAdmin: true);
+        var availability = await context.Schedule.CheckAvailabilityAsync(
+            new CheckAvailabilityRequest(ClassroomId, start, end));
 
-        var cancelled = await context.BookingService.CancelBookingAsync(
-            booking.Id,
-            booking.UserId,
-            isAdmin: false);
-
-        var availability = await context.ScheduleService.CheckAvailabilityAsync(
-            new CheckAvailabilityRequest(classroomId, startTime, endTime));
-
-        Assert.Equal("Cancelled", cancelled.Status);
+        Assert.Equal(BookingStatuses.Cancelled, cancelled.Status);
         Assert.True(availability.IsAvailable);
-        Assert.True(HasLog(context.Provider, LogLevel.Information, "ReleaseSlot", "Success"));
-        Assert.True(HasLog(context.Provider, LogLevel.Information, "CancelBooking", "Success"));
-    }
-
-    private static TestContext CreateContext()
-    {
-        var provider = new CapturingLoggerProvider();
-        var loggerFactory = new LoggerFactory();
-        loggerFactory.AddProvider(provider);
-
-        var scheduleService = new ScheduleService(loggerFactory.CreateLogger<ScheduleService>());
-        var bookingService = new BookingService(
-            scheduleService,
-            scheduleService,
-            scheduleService,
-            loggerFactory.CreateLogger<BookingService>());
-
-        return new TestContext(scheduleService, bookingService, provider, loggerFactory);
-    }
-
-    private static bool HasLog(
-        CapturingLoggerProvider provider,
-        LogLevel level,
-        string operation,
-        string result,
-        string? errorCode = null)
-    {
-        return provider.Entries.Any(entry =>
-            entry.Level == level &&
-            GetString(entry.State, "Operation") == operation &&
-            GetString(entry.State, "Result") == result &&
-            (errorCode is null || GetString(entry.State, "ErrorCode") == errorCode));
-    }
-
-    private static string? GetString(IReadOnlyDictionary<string, object?> state, string key)
-    {
-        return state.TryGetValue(key, out var value) ? value as string : null;
-    }
-
-    private sealed class TestContext : IDisposable
-    {
-        public TestContext(
-            ScheduleService scheduleService,
-            BookingService bookingService,
-            CapturingLoggerProvider provider,
-            LoggerFactory loggerFactory)
-        {
-            ScheduleService = scheduleService;
-            BookingService = bookingService;
-            Provider = provider;
-            LoggerFactory = loggerFactory;
-        }
-
-        public ScheduleService ScheduleService { get; }
-        public BookingService BookingService { get; }
-        public CapturingLoggerProvider Provider { get; }
-        public LoggerFactory LoggerFactory { get; }
-
-        public void Dispose()
-        {
-            LoggerFactory.Dispose();
-        }
+        Assert.True(context.HasLog(LogLevel.Information, "ReleaseSlot", "Success"));
+        Assert.True(context.HasLog(LogLevel.Information, "CancelBooking", "Success"));
     }
 }

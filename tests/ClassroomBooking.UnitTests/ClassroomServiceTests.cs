@@ -1,0 +1,144 @@
+using ClassroomBooking.Classrooms;
+using ClassroomBooking.Classrooms.Data;
+using ClassroomBooking.Contracts;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace ClassroomBooking.UnitTests;
+
+public class ClassroomServiceTests
+{
+    private static readonly Guid AvailableRoomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41");
+    private static readonly Guid MaintenanceRoomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42");
+
+    [Fact]
+    public async Task GetClassroomsAsync_WithMinCapacityFilter_ReturnsOnlyLargeRooms()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+
+        var rooms = await database.Service.GetClassroomsAsync(new ClassroomFilter(MinCapacity: 25));
+
+        Assert.Equal(2, rooms.Count);
+        Assert.All(rooms, room => Assert.True(room.Capacity >= 25));
+    }
+
+    [Fact]
+    public async Task GetClassroomAsync_WithMaintenanceRoom_ReturnsMaintenanceStatus()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+
+        var room = await database.Service.GetClassroomAsync(MaintenanceRoomId);
+
+        Assert.NotNull(room);
+        Assert.Equal(ClassroomStatuses.Maintenance, room.Status);
+    }
+
+    [Fact]
+    public async Task SetClassroomStatusAsync_WithValidStatus_UpdatesRoom()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+
+        var updated = await database.Service.SetClassroomStatusAsync(AvailableRoomId, ClassroomStatuses.Unavailable);
+        var stored = await database.Service.GetClassroomAsync(AvailableRoomId);
+
+        Assert.Equal(ClassroomStatuses.Unavailable, updated.Status);
+        Assert.NotNull(stored);
+        Assert.Equal(ClassroomStatuses.Unavailable, stored.Status);
+    }
+
+    [Fact]
+    public async Task SetClassroomStatusAsync_WithUnknownStatus_ThrowsInvalidClassroomStatus()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            database.Service.SetClassroomStatusAsync(AvailableRoomId, "Broken"));
+
+        Assert.Equal(ErrorCodes.InvalidClassroomStatus, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateClassroomAsync_WithZeroCapacity_ThrowsInvalidRequest()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            database.Service.CreateClassroomAsync(new CreateClassroomRequest("А-1", "Корпус А", 0, "Лекционная")));
+
+        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateClassroomAsync_WithTooLongName_ThrowsInvalidRequest()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
+            database.Service.CreateClassroomAsync(
+                new CreateClassroomRequest(new string('А', 65), "Корпус А", 10, "Лекционная")));
+        Assert.Equal(ErrorCodes.InvalidRequest, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task UpdateClassroomAsync_WithValidData_UpdatesRoom()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var updated = await database.Service.UpdateClassroomAsync(
+            AvailableRoomId, new UpdateClassroomRequest("Б-311", "Корпус Б", 24, "Лабораторная"));
+        var stored = await database.Service.GetClassroomAsync(AvailableRoomId);
+        Assert.Equal("Б-311", updated.Name);
+        Assert.NotNull(stored);
+        Assert.Equal(24, stored!.Capacity);
+    }
+
+    private sealed class TestDatabase : IAsyncDisposable
+    {
+        private readonly SqliteConnection _connection;
+
+        private TestDatabase(SqliteConnection connection, ClassroomService service)
+        {
+            _connection = connection;
+            Service = service;
+        }
+
+        public ClassroomService Service { get; }
+
+        public static async Task<TestDatabase> CreateAsync()
+        {
+            var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+
+            var options = new DbContextOptionsBuilder<ClassroomsDbContext>()
+                .UseSqlite(connection)
+                .Options;
+
+            await using (var context = new ClassroomsDbContext(options))
+            {
+                await context.Database.MigrateAsync();
+            }
+
+            var factory = new SharedConnectionFactory(options);
+            var service = new ClassroomService(factory, NullLogger<ClassroomService>.Instance);
+
+            return new TestDatabase(connection, service);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _connection.DisposeAsync();
+        }
+
+        private sealed class SharedConnectionFactory : IDbContextFactory<ClassroomsDbContext>
+        {
+            private readonly DbContextOptions<ClassroomsDbContext> _options;
+
+            public SharedConnectionFactory(DbContextOptions<ClassroomsDbContext> options)
+            {
+                _options = options;
+            }
+
+            public ClassroomsDbContext CreateDbContext() => new(_options);
+        }
+    }
+}

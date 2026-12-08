@@ -36,13 +36,18 @@ BookingModule → IScheduleConflictService → ScheduleModule
 
 ## Внешние зависимости
 
-| Зависимость | Назначение |
-|-------------|------------|
-| .NET 9 | Платформа выполнения |
-| ASP.NET Core | Разработка серверного API |
-| Entity Framework Core | Доступ к данным |
-| SQLite | Хранение данных в учебной версии проекта |
-| xUnit | Модульное и интеграционное тестирование |
-| Git | Контроль версий |
+| Зависимость | Версия | Назначение |
+|-------------|--------|------------|
+| .NET | net9.0 | Целевая платформа |
+| ASP.NET Core | net9.0 | Серверный HTTP API |
+| Microsoft.AspNetCore.OpenApi | 9.0.4 | Публикация документа OpenAPI |
+| Microsoft.Extensions.Logging.Abstractions | 9.0.4 | Журналирование в модулях |
+| Microsoft.Extensions.Logging | 9.0.4 | Журналирование в интеграционных тестах |
+| Microsoft.AspNetCore.Mvc.Testing | 9.0.4 | Проверки HTTP-уровня |
+| xUnit | 2.9.2 | Модульное и интеграционное тестирование |
+| Git | — | Контроль версий |
+| Microsoft.EntityFrameworkCore.Sqlite | 9.0.4 | Постоянное хранение (SQLite) |
+| Microsoft.Extensions.Identity.Core | 9.0.4 | Хэширование паролей (PasswordHasher) |
+| Cookie Authentication | в составе ASP.NET Core | Аутентификация веб-интерфейса и API |
 
 Конкретные версии библиотек фиксируются в файлах проектов `.csproj`.

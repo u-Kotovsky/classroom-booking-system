@@ -1,5 +1,8 @@
-using System.Collections.Concurrent;
+using System.Data;
 using ClassroomBooking.Contracts;
+using ClassroomBooking.Schedule.Data;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace ClassroomBooking.Schedule;
@@ -7,233 +10,323 @@ namespace ClassroomBooking.Schedule;
 public sealed class ScheduleService :
     IScheduleConflictService,
     IScheduleReservationService,
-    IScheduleReleaseService
+    IScheduleReleaseService,
+    IScheduleQueryService
 {
-    private readonly ILogger<ScheduleService> _logger;
-    private readonly ConcurrentDictionary<Guid, ScheduleSlot> _slots = new();
-    private readonly ConcurrentDictionary<Guid, Guid> _bookingSlotMap = new();
-    private readonly ConcurrentDictionary<Guid, byte> _releasedBookings = new();
+    private const int MaxAttempts = 5;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
 
-    public ScheduleService(ILogger<ScheduleService> logger)
+    private readonly IDbContextFactory<ScheduleDbContext> _contextFactory;
+    private readonly ILogger<ScheduleService> _logger;
+
+    public ScheduleService(
+        IDbContextFactory<ScheduleDbContext> contextFactory,
+        ILogger<ScheduleService> logger)
     {
+        _contextFactory = contextFactory;
         _logger = logger;
     }
 
-    public Task<CheckAvailabilityResult> CheckAvailabilityAsync(
+    public async Task<CheckAvailabilityResult> CheckAvailabilityAsync(
         CheckAvailabilityRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.EndTime <= request.StartTime)
-        {
-            _logger.LogWarning(
-                "Schedule availability rejected: {Operation} {Result} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "CheckAvailability",
-                "Rejected",
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "INVALID_TIME_INTERVAL");
+        cancellationToken.ThrowIfCancellationRequested();
 
-            return Task.FromResult(new CheckAvailabilityResult(false, "INVALID_TIME_INTERVAL"));
+        var start = ContractTime.ToUtc(request.StartTime);
+        var end = ContractTime.ToUtc(request.EndTime);
+        var normalized = request with { StartTime = start, EndTime = end };
+
+        if (!ContractTime.IsValidInterval(start, end))
+        {
+            LogAvailabilityRejection(normalized, ErrorCodes.InvalidTimeInterval);
+            return new CheckAvailabilityResult(false, ErrorCodes.InvalidTimeInterval);
         }
 
-        var conflict = _slots.Values.FirstOrDefault(slot =>
-            slot.ClassroomId == request.ClassroomId &&
-            slot.Status != "Free" &&
-            Overlaps(slot.StartTime, slot.EndTime, request.StartTime, request.EndTime));
-
-        if (conflict is not null)
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var conflict = await HasConflictAsync(context, normalized.ClassroomId, start, end, null, cancellationToken);
+        if (conflict)
         {
-            _logger.LogWarning(
-                "Schedule availability rejected: {Operation} {Result} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "CheckAvailability",
-                "Rejected",
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "SCHEDULE_CONFLICT");
-
-            return Task.FromResult(new CheckAvailabilityResult(false, "SCHEDULE_CONFLICT"));
+            LogAvailabilityRejection(normalized, ErrorCodes.ScheduleConflict);
+            return new CheckAvailabilityResult(false, ErrorCodes.ScheduleConflict);
         }
 
         _logger.LogInformation(
             "Schedule availability checked: {Operation} {Result} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-            "CheckAvailability",
-            "Allowed",
-            request.ClassroomId,
-            request.StartTime,
-            request.EndTime);
+            "CheckAvailability", "Allowed", request.ClassroomId, start, end);
+        return new CheckAvailabilityResult(true, null);
+    }
 
-        return Task.FromResult(new CheckAvailabilityResult(true, null));
+    public async Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(
+        Guid classroomId,
+        DateTime? rangeStart = null,
+        DateTime? rangeEnd = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var from = ContractTime.ToUtc(rangeStart);
+        var to = ContractTime.ToUtc(rangeEnd);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var slots = await context.Slots
+            .AsNoTracking()
+            .Where(slot => slot.ClassroomId == classroomId && slot.Status != SlotStatuses.Free)
+            .Where(slot => from == null || slot.EndTime > from)
+            .Where(slot => to == null || slot.StartTime < to)
+            .OrderBy(slot => slot.StartTime)
+            .ToListAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Schedule read: {Operation} {Result} ClassroomId={ClassroomId} SlotCount={SlotCount}",
+            "GetClassroomSlots", "Success", classroomId, slots.Count);
+        return slots.Select(slot => slot.ToDto()).ToList();
     }
 
     public Task<ScheduleSlotDto> ReserveSlotAsync(
         ReserveSlotRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.EndTime <= request.StartTime)
-        {
-            _logger.LogWarning(
-                "Schedule reservation rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "ReserveSlot",
-                "Rejected",
-                request.BookingId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "INVALID_TIME_INTERVAL");
-
-            throw new ContractOperationException("INVALID_TIME_INTERVAL");
-        }
-
-        if (_bookingSlotMap.TryGetValue(request.BookingId, out var existingSlotId) &&
-            _slots.TryGetValue(existingSlotId, out var existingSlot))
-        {
-            _logger.LogInformation(
-                "Schedule reservation reused: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-                "ReserveSlot",
-                "Success",
-                request.BookingId,
-                existingSlot.Id,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime);
-
-            return Task.FromResult(existingSlot.ToDto());
-        }
-
-        var conflict = _slots.Values.FirstOrDefault(slot =>
-            slot.ClassroomId == request.ClassroomId &&
-            slot.Status != "Free" &&
-            Overlaps(slot.StartTime, slot.EndTime, request.StartTime, request.EndTime));
-
-        if (conflict is not null)
-        {
-            _logger.LogWarning(
-                "Schedule reservation rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "ReserveSlot",
-                "Rejected",
-                request.BookingId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "SLOT_ALREADY_RESERVED");
-
-            throw new ContractOperationException("SLOT_ALREADY_RESERVED");
-        }
-
-        var slot = new ScheduleSlot
-        {
-            Id = Guid.NewGuid(),
-            BookingId = request.BookingId,
-            ClassroomId = request.ClassroomId,
-            StartTime = request.StartTime,
-            EndTime = request.EndTime,
-            Status = "Booked"
-        };
-
-        _slots.TryAdd(slot.Id, slot);
-        _bookingSlotMap.TryAdd(request.BookingId, slot.Id);
-
-        _logger.LogInformation(
-            "Schedule reservation created: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-            "ReserveSlot",
-            "Success",
-            request.BookingId,
-            slot.Id,
-            request.ClassroomId,
-            request.StartTime,
-            request.EndTime);
-
-        return Task.FromResult(slot.ToDto());
+        var normalized = Normalize(request);
+        return ExecuteWithRetryAsync(() => ReserveCoreAsync(normalized, cancellationToken), "ReserveSlot", cancellationToken);
     }
 
     public Task<ReleaseSlotResult> ReleaseSlotAsync(
         ReleaseSlotRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.EndTime <= request.StartTime)
-        {
-            _logger.LogWarning(
-                "Schedule release rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "ReleaseSlot",
-                "Rejected",
-                request.BookingId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "INVALID_TIME_INTERVAL");
+        var start = ContractTime.ToUtc(request.StartTime);
+        var end = ContractTime.ToUtc(request.EndTime);
+        var normalized = request with { StartTime = start, EndTime = end };
+        return ExecuteWithRetryAsync(() => ReleaseCoreAsync(normalized, cancellationToken), "ReleaseSlot", cancellationToken);
+    }
 
-            return Task.FromResult(new ReleaseSlotResult(false, "INVALID_TIME_INTERVAL"));
+    private async Task<ScheduleSlotDto> ReserveCoreAsync(
+        ReserveSlotRequest request,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (request.BookingId == Guid.Empty || request.ClassroomId == Guid.Empty)
+        {
+            LogReservationRejection(request, ErrorCodes.InvalidRequest);
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
         }
 
-        if (_releasedBookings.ContainsKey(request.BookingId))
+        if (!ContractTime.IsValidInterval(request.StartTime, request.EndTime))
         {
+            LogReservationRejection(request, ErrorCodes.InvalidTimeInterval);
+            throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await context.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        var existing = await context.Slots
+            .FirstOrDefaultAsync(slot => slot.BookingId == request.BookingId, cancellationToken);
+
+        if (existing is not null)
+        {
+            if (existing.ClassroomId != request.ClassroomId ||
+                existing.StartTime != request.StartTime ||
+                existing.EndTime != request.EndTime)
+            {
+                LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
+                throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
+            }
+
+            if (existing.Status == SlotStatuses.Booked)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                LogReservationSuccess(request, existing.Id, "Reused");
+                return existing.ToDto();
+            }
+
+            // Повторное резервирование ранее освобождённого слота (компенсация отмены).
+            if (await HasConflictAsync(context, request.ClassroomId, request.StartTime, request.EndTime, existing.Id, cancellationToken))
+            {
+                LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
+                throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
+            }
+
+            existing.Status = SlotStatuses.Booked;
+            await SaveAndCommitAsync(context, transaction, request, cancellationToken);
+            LogReservationSuccess(request, existing.Id, "Restored");
+            return existing.ToDto();
+        }
+
+        if (await HasConflictAsync(context, request.ClassroomId, request.StartTime, request.EndTime, null, cancellationToken))
+        {
+            LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
+            throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
+        }
+
+        var entity = new ScheduleSlotEntity
+        {
+            Id = Guid.NewGuid(),
+            BookingId = request.BookingId,
+            ClassroomId = request.ClassroomId,
+            StartTime = request.StartTime,
+            EndTime = request.EndTime,
+            Status = SlotStatuses.Booked
+        };
+
+        context.Slots.Add(entity);
+        await SaveAndCommitAsync(context, transaction, request, cancellationToken);
+        LogReservationSuccess(request, entity.Id, "Created");
+        return entity.ToDto();
+    }
+
+    private async Task<ReleaseSlotResult> ReleaseCoreAsync(
+        ReleaseSlotRequest request,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!ContractTime.IsValidInterval(request.StartTime, request.EndTime))
+        {
+            LogReleaseRejection(request, ErrorCodes.InvalidTimeInterval);
+            return new ReleaseSlotResult(false, ErrorCodes.InvalidTimeInterval);
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await context.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        var slot = await context.Slots
+            .FirstOrDefaultAsync(item => item.BookingId == request.BookingId, cancellationToken);
+
+        if (slot is null || slot.ClassroomId != request.ClassroomId)
+        {
+            LogReleaseRejection(request, ErrorCodes.SlotNotReserved);
+            return new ReleaseSlotResult(false, ErrorCodes.SlotNotReserved);
+        }
+
+        if (slot.Status == SlotStatuses.Free)
+        {
+            await transaction.CommitAsync(cancellationToken);
             _logger.LogInformation(
                 "Schedule release idempotent: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-                "ReleaseSlot",
-                "Success",
-                request.BookingId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime);
-
-            return Task.FromResult(new ReleaseSlotResult(true, null));
+                "ReleaseSlot", "Success", request.BookingId, request.ClassroomId, request.StartTime, request.EndTime);
+            return new ReleaseSlotResult(true, null);
         }
 
-        if (!_bookingSlotMap.TryRemove(request.BookingId, out var slotId))
-        {
-            _logger.LogWarning(
-                "Schedule release rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
-                "ReleaseSlot",
-                "Rejected",
-                request.BookingId,
-                request.ClassroomId,
-                request.StartTime,
-                request.EndTime,
-                "SLOT_NOT_RESERVED");
-
-            return Task.FromResult(new ReleaseSlotResult(false, "SLOT_NOT_RESERVED"));
-        }
-
-        if (_slots.TryGetValue(slotId, out var slot))
-        {
-            slot.Status = "Free";
-            slot.BookingId = null;
-        }
-
-        _releasedBookings.TryAdd(request.BookingId, 0);
+        slot.Status = SlotStatuses.Free;
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         _logger.LogInformation(
             "Schedule slot released: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-            "ReleaseSlot",
-            "Success",
-            request.BookingId,
-            slotId,
-            request.ClassroomId,
-            request.StartTime,
-            request.EndTime);
-
-        return Task.FromResult(new ReleaseSlotResult(true, null));
+            "ReleaseSlot", "Success", request.BookingId, slot.Id, request.ClassroomId, request.StartTime, request.EndTime);
+        return new ReleaseSlotResult(true, null);
     }
 
-    private static bool Overlaps(DateTime leftStart, DateTime leftEnd, DateTime rightStart, DateTime rightEnd)
+    private static ReserveSlotRequest Normalize(ReserveSlotRequest request) => request with
     {
-        return leftStart < rightEnd && rightStart < leftEnd;
-    }
+        StartTime = ContractTime.ToUtc(request.StartTime),
+        EndTime = ContractTime.ToUtc(request.EndTime)
+    };
 
-    private sealed class ScheduleSlot
+    private static Task<bool> HasConflictAsync(
+        ScheduleDbContext context,
+        Guid classroomId,
+        DateTime start,
+        DateTime end,
+        Guid? excludedSlotId,
+        CancellationToken cancellationToken) =>
+        context.Slots.AnyAsync(
+            slot => slot.ClassroomId == classroomId
+                && slot.Status != SlotStatuses.Free
+                && (excludedSlotId == null || slot.Id != excludedSlotId)
+                && slot.StartTime < end
+                && start < slot.EndTime,
+            cancellationToken);
+
+    private async Task SaveAndCommitAsync(
+        ScheduleDbContext context,
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
+        ReserveSlotRequest request,
+        CancellationToken cancellationToken)
     {
-        public Guid Id { get; init; }
-        public Guid? BookingId { get; set; }
-        public Guid ClassroomId { get; init; }
-        public DateTime StartTime { get; init; }
-        public DateTime EndTime { get; init; }
-        public string Status { get; set; } = "Free";
-
-        public ScheduleSlotDto ToDto()
+        try
         {
-            return new ScheduleSlotDto(Id, ClassroomId, StartTime, EndTime, Status);
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
+            throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
+        }
+    }
+
+    private async Task<T> ExecuteWithRetryAsync<T>(
+        Func<Task<T>> operation,
+        string operationName,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return await operation();
+            }
+            catch (Exception exception) when (IsBusy(exception))
+            {
+                if (attempt >= MaxAttempts)
+                {
+                    _logger.LogError(
+                        exception,
+                        "Schedule operation failed: {Operation} {Result} Attempt={Attempt} ErrorCode={ErrorCode}",
+                        operationName, "Failed", attempt, ErrorCodes.StorageBusy);
+                    throw new ContractOperationException(ErrorCodes.StorageBusy);
+                }
+
+                _logger.LogWarning(
+                    "Schedule operation retried: {Operation} {Result} Attempt={Attempt} ErrorCode={ErrorCode}",
+                    operationName, "Retried", attempt, "SQLITE_BUSY");
+                await Task.Delay(RetryDelay * attempt, cancellationToken);
+            }
+        }
+    }
+
+    private static bool IsBusy(Exception exception)
+    {
+        var sqlite = exception as SqliteException ?? (exception as DbUpdateException)?.InnerException as SqliteException;
+        return sqlite is not null && sqlite.SqliteErrorCode is 5 or 6;
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite &&
+        sqlite.SqliteExtendedErrorCode is 1555 or 2067;
+
+    private void LogReservationSuccess(ReserveSlotRequest request, Guid slotId, string mode)
+    {
+        _logger.LogInformation(
+            "Schedule reservation {Mode}: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
+            mode, "ReserveSlot", "Success", request.BookingId, slotId, request.ClassroomId, request.StartTime, request.EndTime);
+    }
+
+    private void LogAvailabilityRejection(CheckAvailabilityRequest request, string errorCode)
+    {
+        _logger.LogWarning(
+            "Schedule availability rejected: {Operation} {Result} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
+            "CheckAvailability", "Rejected", request.ClassroomId, request.StartTime, request.EndTime, errorCode);
+    }
+
+    private void LogReservationRejection(ReserveSlotRequest request, string errorCode)
+    {
+        _logger.LogWarning(
+            "Schedule reservation rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
+            "ReserveSlot", "Rejected", request.BookingId, request.ClassroomId, request.StartTime, request.EndTime, errorCode);
+    }
+
+    private void LogReleaseRejection(ReleaseSlotRequest request, string errorCode)
+    {
+        _logger.LogWarning(
+            "Schedule release rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
+            "ReleaseSlot", "Rejected", request.BookingId, request.ClassroomId, request.StartTime, request.EndTime, errorCode);
     }
 }

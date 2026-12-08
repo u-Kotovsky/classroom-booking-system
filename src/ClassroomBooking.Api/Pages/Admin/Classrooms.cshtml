@@ -1,0 +1,58 @@
+@page
+@model ClassroomBooking.Api.Pages.Admin.ClassroomsModel
+@{
+    ViewData["Title"] = "Управление аудиториями";
+}
+<h1>Управление аудиториями</h1>
+<table>
+    <tr>
+        <th>Название</th>
+        <th>Здание</th>
+        <th>Вместимость</th>
+        <th>Тип</th>
+        <th>Состояние</th>
+        <th>Сменить состояние</th>
+        <th>Изменить</th>
+    </tr>
+    @foreach (var room in Model.Classrooms)
+    {
+        <tr>
+            <td>@room.Name</td>
+            <td>@room.Building</td>
+            <td>@room.Capacity</td>
+            <td>@room.Type</td>
+            <td>@room.Status</td>
+            <td>
+                <form method="post" asp-page-handler="Status" class="inline">
+                    <input type="hidden" name="classroomId" value="@room.Id" />
+                    <select name="status">
+                        @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Reserved, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
+                        {
+                            <option value="@status" selected="@(room.Status == status ? "selected" : null)">@status</option>
+                        }
+                    </select>
+                    <button type="submit">Сохранить</button>
+                </form>
+            </td>
+            <td>
+                <form method="post" asp-page-handler="Update">
+                    <input type="hidden" name="EditId" value="@room.Id" />
+                    <input name="EditName" value="@room.Name" maxlength="64" size="10" />
+                    <input name="EditBuilding" value="@room.Building" maxlength="64" size="10" />
+                    <input name="EditCapacity" type="number" min="1" value="@room.Capacity" />
+                    <input name="EditType" value="@room.Type" maxlength="64" size="10" />
+                    <button type="submit">Изменить</button>
+                </form>
+            </td>
+        </tr>
+    }
+</table>
+
+<h2>Добавить аудиторию</h2>
+<form method="post" asp-page-handler="Create">
+    <label>Название <input asp-for="Name" /></label>
+    <label>Здание <input asp-for="Building" /></label>
+    <label>Вместимость <input asp-for="Capacity" type="number" /></label>
+    <label>Тип <input asp-for="Type" /></label>
+    <button type="submit">Добавить</button>
+</form>

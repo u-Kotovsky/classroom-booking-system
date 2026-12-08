@@ -1,0 +1,28 @@
+@page
+@model ClassroomBooking.Api.Pages.Admin.UsersModel
+@{
+    ViewData["Title"] = "Пользователи";
+}
+<h1>Пользователи</h1>
+<table>
+    <tr><th>ФИО</th><th>E-mail</th><th>Роль</th></tr>
+    @foreach (var user in Model.Users)
+    {
+        <tr><td>@user.FullName</td><td>@user.Email</td><td>@user.Role</td></tr>
+    }
+</table>
+<h2>Добавить пользователя</h2>
+<form method="post" asp-page-handler="Create">
+    <label>ФИО <input asp-for="FullName" /></label>
+    <label>E-mail <input asp-for="Email" type="email" /></label>
+    <label>
+        Роль
+        <select asp-for="Role">
+            <option value="@UserRoles.Student">Student</option>
+            <option value="@UserRoles.Teacher">Teacher</option>
+            <option value="@UserRoles.Admin">Admin</option>
+        </select>
+    </label>
+    <label>Пароль <input asp-for="Password" type="password" /></label>
+    <button type="submit">Добавить</button>
+</form>

@@ -1,0 +1,10 @@
+@page
+@model ClassroomBooking.Api.Pages.ErrorModel
+@{
+    ViewData["Title"] = "Ошибка";
+}
+<h1>Ошибка выполнения запроса</h1>
+@if (Model.RequestId is not null)
+{
+    <p>Идентификатор запроса: @Model.RequestId</p>
+}

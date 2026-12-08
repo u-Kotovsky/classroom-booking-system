@@ -1,0 +1,37 @@
+@page
+@model ClassroomBooking.Api.Pages.IndexModel
+@{
+    ViewData["Title"] = "Каталог аудиторий";
+}
+<h1>Каталог аудиторий</h1>
+<form method="get">
+    <fieldset>
+        <label>Здание <input name="Building" value="@Model.Building" /></label>
+        <label>Тип <input name="Type" value="@Model.Type" /></label>
+        <label>Мин. вместимость <input name="MinCapacity" type="number" value="@Model.MinCapacity" /></label>
+        <label>Состояние
+            <select name="Status">
+                <option value="">все</option>
+                @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Reserved, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
+                {
+                    <option value="@status" selected="@(Model.Status == status ? "selected" : null)">@status</option>
+                }
+            </select>
+        </label>
+        <button type="submit">Фильтровать</button>
+    </fieldset>
+</form>
+<table>
+    <tr><th>Название</th><th>Здание</th><th>Вместимость</th><th>Тип</th><th>Состояние</th><th></th></tr>
+    @foreach (var room in Model.Classrooms)
+    {
+        <tr>
+            <td>@room.Name</td>
+            <td>@room.Building</td>
+            <td>@room.Capacity</td>
+            <td>@room.Type</td>
+            <td>@room.Status</td>
+            <td><a asp-page="/Classroom" asp-route-id="@room.Id">Расписание и бронирование</a></td>
+        </tr>
+    }
+</table>

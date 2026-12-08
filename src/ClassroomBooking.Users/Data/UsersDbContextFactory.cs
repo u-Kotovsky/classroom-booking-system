@@ -1,0 +1,18 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace ClassroomBooking.Users.Data;
+
+public sealed class UsersDbContextFactory : IDesignTimeDbContextFactory<UsersDbContext>
+{
+    public UsersDbContext CreateDbContext(string[] args)
+    {
+        var options = new DbContextOptionsBuilder<UsersDbContext>()
+            .UseSqlite(
+                "Data Source=app.db",
+                sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Users"))
+            .Options;
+
+        return new UsersDbContext(options);
+    }
+}

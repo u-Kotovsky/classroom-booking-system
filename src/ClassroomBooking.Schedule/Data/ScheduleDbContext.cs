@@ -1,0 +1,24 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace ClassroomBooking.Schedule.Data;
+
+public sealed class ScheduleDbContext : DbContext
+{
+    public ScheduleDbContext(DbContextOptions<ScheduleDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<ScheduleSlotEntity> Slots => Set<ScheduleSlotEntity>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        var slot = modelBuilder.Entity<ScheduleSlotEntity>();
+
+        slot.ToTable("ScheduleSlots");
+        slot.HasKey(item => item.Id);
+        slot.Property(item => item.Status).HasMaxLength(32).IsRequired();
+        slot.HasIndex(item => item.BookingId).IsUnique();
+        slot.HasIndex(item => new { item.ClassroomId, item.StartTime, item.EndTime });
+    }
+}

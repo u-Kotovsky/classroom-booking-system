@@ -63,6 +63,32 @@ dotnet restore
 dotnet run --project src/ClassroomBooking.Api
 ```
 
+## Веб-интерфейс и вход
+
+После запуска доступен веб-интерфейс: `http://localhost:5286/`.
+
+| Раздел | Адрес | Доступ |
+|---|---|---|
+| Каталог аудиторий | `/` | все |
+| Расписание и заявка | `/Classroom/{id}` | просмотр — все, заявка — вход |
+| Мои заявки | `/MyBookings` | вход |
+| Заявки (подтверждение/отклонение/отмена) | `/Admin/Bookings` | Admin |
+| Управление аудиториями | `/Admin/Classrooms` | Admin |
+| Пользователи | `/Admin/Users` | Admin |
+| Вход / выход | `/Account/Login`, `/Account/Logout` | все |
+| Смена пароля | `/Account/ChangePassword` | вход |
+
+Учебные учетные записи (пароли создаются только при запуске в Development):
+
+| Роль | E-mail | Пароль |
+|---|---|---|
+| Администратор | admin@edu.local | Admin123! |
+| Преподаватель | ivanov@edu.local | Teacher123! |
+| Студент | petrov@edu.local | Student123! |
+
+Время в формах указывается в UTC (`docs/contracts.md` §15.6).
+Для промышленной эксплуатации пароли необходимо сменить и включить HTTPS.
+
 ## Структура репозитория
 
 ```text
@@ -89,10 +115,44 @@ classroom-booking-system/
  │   ├── evidence/
  │   └── decisions/
  │       ├── ADR-001-modular-architecture.md
- │       └── ADR-002-module-contracts.md
+ │       ├── ADR-002-module-contracts.md
+ │       ├── ADR-003-in-memory-storage.md
+ │       ├── ADR-004-compensating-operations.md
+ │       ├── ADR-005-cookie-authentication.md
+ │       └── ADR-006-efcore-sqlite.md
  ├── .gitignore
  ├── .editorconfig
  ├── .gitattributes
  ├── README.md
  └── ClassroomBooking.slnx
 ```
+
+## API
+
+Документ OpenAPI (только в Development): `http://localhost:5286/openapi/v1.json`.
+Полный перечень точек входа и кодов ошибок — `docs/contracts.md` §15.
+
+Начальные данные (создаются при запуске):
+
+| Объект | Идентификатор |
+|---|---|
+| Аудитория А-101 | `a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f` |
+| Аудитория А-205 | `a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40` |
+| Аудитория Б-102 (на обслуживании) | `a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42` |
+| Аудитория Б-310 | `a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41` |
+| Администратор | `11111111-1111-4111-8111-111111111111` |
+| Преподаватель | `22222222-2222-4222-8222-222222222222` |
+| Студент | `33333333-3333-4333-8333-333333333333` |
+
+Пример анонимного запроса каталога:
+
+```powershell
+Invoke-RestMethod 'http://localhost:5286/api/classrooms'
+```
+
+`POST /api/bookings` требует входа: выполните вход через `/Account/Login`
+и передавайте cookie сессии (`-WebSession`).
+
+Хранение данных — SQLite через EF Core (`app.db` в каталоге запуска).
+Миграции применяются при старте. Учебные пароли создаются только в Development;
+в Production пароль администратора задаётся переменной окружения `Bootstrap__AdminPassword`.
