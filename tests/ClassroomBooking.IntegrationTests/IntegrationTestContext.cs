@@ -14,10 +14,8 @@ namespace ClassroomBooking.IntegrationTests;
 
 internal sealed class IntegrationTestContext : IDisposable
 {
-    private readonly SqliteTestDatabase<ScheduleDbContext> _scheduleDatabase;
-    private readonly SqliteTestDatabase<ClassroomsDbContext> _classroomsDatabase;
-    private readonly SqliteTestDatabase<UsersDbContext> _usersDatabase;
-    private readonly SqliteTestDatabase<BookingsDbContext> _bookingsDatabase;
+    private readonly string _databasePath;
+    private readonly IDbContextFactory<BookingsDbContext> _bookingsFactory;
 
     public IntegrationTestContext()
     {
@@ -33,16 +31,44 @@ internal sealed class IntegrationTestContext : IDisposable
                 }
             });
 
-        _scheduleDatabase = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
-        _classroomsDatabase = SqliteTestDatabase<ClassroomsDbContext>.Create(options => new ClassroomsDbContext(options));
-        _usersDatabase = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
-        _bookingsDatabase = SqliteTestDatabase<BookingsDbContext>.Create(options => new BookingsDbContext(options));
+        _databasePath = Path.Combine(Path.GetTempPath(), $"cb-int-{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={_databasePath};Pooling=False";
 
-        Schedule = new ScheduleService(_scheduleDatabase.Factory, LoggerFactory.CreateLogger<ScheduleService>());
-        Classrooms = new ClassroomService(_classroomsDatabase.Factory, LoggerFactory.CreateLogger<ClassroomService>());
-        Users = new UserService(_usersDatabase.Factory, LoggerFactory.CreateLogger<UserService>(), new PasswordHasher<UserEntity>());
+        var scheduleFactory = new TestDbContextFactory<ScheduleDbContext>(
+            connectionString,
+            "__EFMigrationsHistory_Schedule",
+            options => new ScheduleDbContext(options));
+
+        var classroomsFactory = new TestDbContextFactory<ClassroomsDbContext>(
+            connectionString,
+            "__EFMigrationsHistory_Classrooms",
+            options => new ClassroomsDbContext(options));
+
+        var usersFactory = new TestDbContextFactory<UsersDbContext>(
+            connectionString,
+            "__EFMigrationsHistory_Users",
+            options => new UsersDbContext(options));
+
+        _bookingsFactory = new TestDbContextFactory<BookingsDbContext>(
+            connectionString,
+            "__EFMigrationsHistory_Bookings",
+            options => new BookingsDbContext(options));
+
+        Schedule = new ScheduleService(
+            scheduleFactory,
+            LoggerFactory.CreateLogger<ScheduleService>());
+
+        Classrooms = new ClassroomService(
+            classroomsFactory,
+            LoggerFactory.CreateLogger<ClassroomService>());
+
+        Users = new UserService(
+            usersFactory,
+            LoggerFactory.CreateLogger<UserService>(),
+            new PasswordHasher<UserEntity>());
+
         Bookings = new BookingService(
-            _bookingsDatabase.Factory,
+            _bookingsFactory,
             Schedule,
             Schedule,
             Schedule,
@@ -52,15 +78,10 @@ internal sealed class IntegrationTestContext : IDisposable
     }
 
     public ScheduleService Schedule { get; }
-
     public ClassroomService Classrooms { get; }
-
     public UserService Users { get; }
-
     public BookingService Bookings { get; }
-
     public CapturingLoggerProvider Provider { get; }
-
     public LoggerFactory LoggerFactory { get; }
 
     public bool HasLog(LogLevel level, string operation, string result, string? errorCode = null)
@@ -72,23 +93,55 @@ internal sealed class IntegrationTestContext : IDisposable
             (errorCode is null || GetString(entry.State, "ErrorCode") == errorCode));
     }
 
-    public async Task ExecuteBookingsSqlAsync(string sql)
+    public async Task ExecuteSqlAsync(string sql)
     {
-        await using var context = await _bookingsDatabase.Factory.CreateDbContextAsync();
+        await using var context = _bookingsFactory.CreateDbContext();
         await context.Database.ExecuteSqlRawAsync(sql);
     }
 
     public void Dispose()
     {
-        _bookingsDatabase.Dispose();
-        _usersDatabase.Dispose();
-        _classroomsDatabase.Dispose();
-        _scheduleDatabase.Dispose();
+        foreach (var suffix in new[] { string.Empty, "-journal", "-wal", "-shm" })
+        {
+            var path = _databasePath + suffix;
+
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+
         LoggerFactory.Dispose();
     }
 
     private static string? GetString(IReadOnlyDictionary<string, object?> state, string key)
     {
         return state.TryGetValue(key, out var value) ? value as string : null;
+    }
+
+    private sealed class TestDbContextFactory<TContext> : IDbContextFactory<TContext>
+        where TContext : DbContext
+    {
+        private readonly DbContextOptions<TContext> _options;
+        private readonly Func<DbContextOptions<TContext>, TContext> _creator;
+
+        public TestDbContextFactory(
+            string connectionString,
+            string migrationsHistoryTable,
+            Func<DbContextOptions<TContext>, TContext> creator)
+        {
+            _creator = creator;
+
+            _options = new DbContextOptionsBuilder<TContext>()
+                .UseSqlite(
+                    connectionString,
+                    sqlite => sqlite.MigrationsHistoryTable(migrationsHistoryTable))
+                .Options;
+
+            using var context = creator(_options);
+            context.Database.Migrate();
+        }
+
+        public TContext CreateDbContext() => _creator(_options);
     }
 }

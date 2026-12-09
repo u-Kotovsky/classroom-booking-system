@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule.Data;
 using Microsoft.Data.Sqlite;
@@ -85,25 +86,42 @@ public sealed class ScheduleService :
 
     public Task<ScheduleSlotDto> ReserveSlotAsync(
         ReserveSlotRequest request,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default)
     {
         var normalized = Normalize(request);
-        return ExecuteWithRetryAsync(() => ReserveCoreAsync(normalized, cancellationToken), "ReserveSlot", cancellationToken);
+
+        return transaction is not null
+            ? ReserveCoreAsync(normalized, transaction, cancellationToken)
+            : ExecuteWithRetryAsync(
+                () => ReserveCoreAsync(normalized, null, cancellationToken),
+                "ReserveSlot",
+                cancellationToken);
     }
 
     public Task<ReleaseSlotResult> ReleaseSlotAsync(
         ReleaseSlotRequest request,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default)
     {
-        var start = ContractTime.ToUtc(request.StartTime);
-        var end = ContractTime.ToUtc(request.EndTime);
-        var normalized = request with { StartTime = start, EndTime = end };
-        return ExecuteWithRetryAsync(() => ReleaseCoreAsync(normalized, cancellationToken), "ReleaseSlot", cancellationToken);
+        var normalized = request with
+        {
+            StartTime = ContractTime.ToUtc(request.StartTime),
+            EndTime = ContractTime.ToUtc(request.EndTime)
+        };
+
+        return transaction is not null
+            ? ReleaseCoreAsync(normalized, transaction, cancellationToken)
+            : ExecuteWithRetryAsync(
+                () => ReleaseCoreAsync(normalized, null, cancellationToken),
+                "ReleaseSlot",
+                cancellationToken);
     }
 
     private async Task<ScheduleSlotDto> ReserveCoreAsync(
-        ReserveSlotRequest request,
-        CancellationToken cancellationToken)
+    ReserveSlotRequest request,
+    DbTransaction? externalTransaction,
+    CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -119,10 +137,69 @@ public sealed class ScheduleService :
             throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
         }
 
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await context.Database
-            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        if (externalTransaction is not null)
+        {
+            await using var externalContext = ScheduleDbContext.CreateForConnection(externalTransaction.Connection!);
+            externalContext.Database.UseTransaction(externalTransaction);
 
+            try
+            {
+                var (externalDto, externalMode) = await ReserveInContextAsync(externalContext, request, cancellationToken);
+                await SaveReservationAsync(externalContext, request, cancellationToken);
+
+                LogReservationSuccess(request, externalDto.Id, externalMode);
+
+                return externalDto;
+            }
+            catch (Exception exception) when (IsBusy(exception))
+            {
+                _logger.LogError(
+                    exception,
+                    "Schedule operation failed: {Operation} {Result} ErrorCode={ErrorCode}",
+                    "ReserveSlot",
+                    "Failed",
+                    ErrorCodes.StorageBusy);
+
+                throw new ContractOperationException(ErrorCodes.StorageBusy);
+            }
+        }
+
+        await using var ownedContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await using var ownedTransaction = await ownedContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var (ownedDto, ownedMode) = await ReserveInContextAsync(ownedContext, request, cancellationToken);
+
+        await SaveReservationAsync(ownedContext, request, cancellationToken);
+        await ownedTransaction.CommitAsync(cancellationToken);
+
+        LogReservationSuccess(request, ownedDto.Id, ownedMode);
+
+        return ownedDto;
+    }
+
+    private async Task SaveReservationAsync(
+        ScheduleDbContext context,
+        ReserveSlotRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
+            throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
+        }
+    }
+
+    private async Task<(ScheduleSlotDto Dto, string Mode)> ReserveInContextAsync(
+        ScheduleDbContext context,
+        ReserveSlotRequest request,
+        CancellationToken cancellationToken)
+    {
         var existing = await context.Slots
             .FirstOrDefaultAsync(slot => slot.BookingId == request.BookingId, cancellationToken);
 
@@ -138,25 +215,32 @@ public sealed class ScheduleService :
 
             if (existing.Status == SlotStatuses.Booked)
             {
-                await transaction.CommitAsync(cancellationToken);
-                LogReservationSuccess(request, existing.Id, "Reused");
-                return existing.ToDto();
+                return (existing.ToDto(), "Reused");
             }
 
-            // Повторное резервирование ранее освобождённого слота (компенсация отмены).
-            if (await HasConflictAsync(context, request.ClassroomId, request.StartTime, request.EndTime, existing.Id, cancellationToken))
+            if (await HasConflictAsync(
+                    context,
+                    request.ClassroomId,
+                    request.StartTime,
+                    request.EndTime,
+                    existing.Id,
+                    cancellationToken))
             {
                 LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
                 throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
             }
 
             existing.Status = SlotStatuses.Booked;
-            await SaveAndCommitAsync(context, transaction, request, cancellationToken);
-            LogReservationSuccess(request, existing.Id, "Restored");
-            return existing.ToDto();
+            return (existing.ToDto(), "Restored");
         }
 
-        if (await HasConflictAsync(context, request.ClassroomId, request.StartTime, request.EndTime, null, cancellationToken))
+        if (await HasConflictAsync(
+                context,
+                request.ClassroomId,
+                request.StartTime,
+                request.EndTime,
+                null,
+                cancellationToken))
         {
             LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
             throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
@@ -173,13 +257,13 @@ public sealed class ScheduleService :
         };
 
         context.Slots.Add(entity);
-        await SaveAndCommitAsync(context, transaction, request, cancellationToken);
-        LogReservationSuccess(request, entity.Id, "Created");
-        return entity.ToDto();
+
+        return (entity.ToDto(), "Created");
     }
 
     private async Task<ReleaseSlotResult> ReleaseCoreAsync(
         ReleaseSlotRequest request,
+        DbTransaction? externalTransaction,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -190,35 +274,125 @@ public sealed class ScheduleService :
             return new ReleaseSlotResult(false, ErrorCodes.InvalidTimeInterval);
         }
 
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await context.Database
-            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var reconcileByBookingId = externalTransaction is not null;
 
+        if (externalTransaction is not null)
+        {
+            await using var externalContext = ScheduleDbContext.CreateForConnection(externalTransaction.Connection!);
+            externalContext.Database.UseTransaction(externalTransaction);
+
+            try
+            {
+                return await ReleaseInContextAsync(
+                    externalContext,
+                    request,
+                    reconcileByBookingId,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (IsBusy(exception))
+            {
+                _logger.LogError(
+                    exception,
+                    "Schedule operation failed: {Operation} {Result} ErrorCode={ErrorCode}",
+                    "ReleaseSlot",
+                    "Failed",
+                    ErrorCodes.StorageBusy);
+
+                throw new ContractOperationException(ErrorCodes.StorageBusy);
+            }
+        }
+
+        await using var ownedContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await using var ownedTransaction = await ownedContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var result = await ReleaseInContextAsync(
+            ownedContext,
+            request,
+            reconcileByBookingId,
+            cancellationToken);
+
+        await ownedTransaction.CommitAsync(cancellationToken);
+
+        return result;
+    }
+
+    private async Task<ReleaseSlotResult> ReleaseInContextAsync(
+        ScheduleDbContext context,
+        ReleaseSlotRequest request,
+        bool reconcileByBookingId,
+        CancellationToken cancellationToken)
+    {
         var slot = await context.Slots
             .FirstOrDefaultAsync(item => item.BookingId == request.BookingId, cancellationToken);
 
-        if (slot is null || slot.ClassroomId != request.ClassroomId)
+        if (slot is null)
+        {
+            _logger.LogWarning(
+                "Schedule release idempotent: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
+                "ReleaseSlot",
+                "Success",
+                request.BookingId,
+                request.ClassroomId,
+                request.StartTime,
+                request.EndTime);
+
+            return new ReleaseSlotResult(true, null);
+        }
+
+        var intervalMismatch =
+            slot.ClassroomId != request.ClassroomId ||
+            slot.StartTime != request.StartTime ||
+            slot.EndTime != request.EndTime;
+
+        if (intervalMismatch && !reconcileByBookingId)
         {
             LogReleaseRejection(request, ErrorCodes.SlotNotReserved);
             return new ReleaseSlotResult(false, ErrorCodes.SlotNotReserved);
         }
 
+        if (intervalMismatch)
+        {
+            _logger.LogError(
+                "Schedule release mismatch reconciled: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ExpectedClassroomId={ExpectedClassroomId} ExpectedStartTime={ExpectedStartTime} ExpectedEndTime={ExpectedEndTime}",
+                "ReleaseSlot",
+                "Reconciled",
+                request.BookingId,
+                slot.Id,
+                request.ClassroomId,
+                request.StartTime,
+                request.EndTime);
+        }
+
         if (slot.Status == SlotStatuses.Free)
         {
-            await transaction.CommitAsync(cancellationToken);
             _logger.LogInformation(
-                "Schedule release idempotent: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-                "ReleaseSlot", "Success", request.BookingId, request.ClassroomId, request.StartTime, request.EndTime);
+                "Schedule release idempotent: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
+                "ReleaseSlot",
+                "Success",
+                request.BookingId,
+                slot.Id,
+                request.ClassroomId,
+                request.StartTime,
+                request.EndTime);
+
             return new ReleaseSlotResult(true, null);
         }
 
         slot.Status = SlotStatuses.Free;
         await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
         _logger.LogInformation(
             "Schedule slot released: {Operation} {Result} BookingId={BookingId} SlotId={SlotId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-            "ReleaseSlot", "Success", request.BookingId, slot.Id, request.ClassroomId, request.StartTime, request.EndTime);
+            "ReleaseSlot",
+            "Success",
+            request.BookingId,
+            slot.Id,
+            request.ClassroomId,
+            request.StartTime,
+            request.EndTime);
+
         return new ReleaseSlotResult(true, null);
     }
 

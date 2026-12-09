@@ -1,11 +1,70 @@
 # Контракты взаимодействия
 
+Для передачи данных между слоями и модулями используются DTO.
+Модули взаимодействуют только через публичные интерфейсы, объявленные в проекте `ClassroomBooking.Contracts`.
 
-# 9. Основные DTO проекта
+---
 
-Для передачи данных между слоями и модулями создаются DTO.
+## 1. Общие соглашения
 
-## 9.1. ClassroomDto
+1. Все модули работают внутри одного серверного приложения.
+2. Дополнительная внутренняя аутентификация между модулями не выполняется.
+3. Проверка прав пользователя выполняется на уровне API.
+4. Все даты и время хранятся, передаются и сравниваются в UTC.
+5. Значение времени со смещением приводится к UTC.
+6. Значение времени без смещения трактуется как UTC.
+7. Ответы API возвращают время с `DateTimeKind.Utc`.
+8. Каждый HTTP-запрос получает `CorrelationId`.
+9. `CorrelationId` передаётся в заголовке `X-Correlation-Id`.
+10. Если заголовок отсутствует, система создаёт новый GUID.
+11. `CorrelationId` возвращается в ответе и попадает в область журналирования всех модулей.
+12. Ошибки бизнес-операций передаются через `ContractOperationException`.
+13. Для ошибок используется строковый код из перечня `ErrorCodes`.
+14. Компенсирующие операции для подтверждения и отмены бронирования не применяются.
+15. Согласованность обеспечивается общей сериализуемой транзакцией базы данных.
+
+---
+
+## 2. Доменные состояния и роли
+
+### 2.1. Статусы заявки
+
+| Статус | Описание |
+|---|---|
+| `Pending` | Заявка ожидает подтверждения администратора |
+| `Approved` | Заявка подтверждена администратором |
+| `Rejected` | Заявка отклонена администратором |
+| `Cancelled` | Заявка отменена пользователем или администратором |
+
+### 2.2. Состояния аудитории
+
+| Состояние | Описание |
+|---|---|
+| `Available` | Доступна для бронирования |
+| `Reserved` | Зарезервирована подтверждённой заявкой |
+| `Maintenance` | На обслуживании или ремонте |
+| `Unavailable` | Временно недоступна |
+
+### 2.3. Состояния слота расписания
+
+| Состояние | Описание |
+|---|---|
+| `Free` | Свободен |
+| `Pending` | Ожидает подтверждения |
+| `Booked` | Забронирован подтверждённой заявкой |
+| `Blocked` | Заблокирован обслуживанием или мероприятием |
+
+### 2.4. Роли пользователей
+
+| Роль | Описание |
+|---|---|
+| `Student` | Студент |
+| `Teacher` | Преподаватель |
+| `Admin` | Администратор |
+
+---
+
+## 3. Основные DTO
 
 ```csharp
 public record ClassroomDto(
@@ -14,13 +73,8 @@ public record ClassroomDto(
     string Building,
     int Capacity,
     string Type,
-    string Status
-);
+    string Status);
 ```
-
----
-
-## 9.2. CreateBookingRequest
 
 ```csharp
 public record CreateBookingRequest(
@@ -28,13 +82,8 @@ public record CreateBookingRequest(
     Guid ClassroomId,
     DateTime StartTime,
     DateTime EndTime,
-    string Purpose
-);
+    string Purpose);
 ```
-
----
-
-## 9.3. BookingDto
 
 ```csharp
 public record BookingDto(
@@ -44,60 +93,41 @@ public record BookingDto(
     DateTime StartTime,
     DateTime EndTime,
     string Purpose,
-    string Status
-);
+    string Status);
 ```
-
----
-
-## 9.4. CheckAvailabilityRequest
 
 ```csharp
 public record CheckAvailabilityRequest(
     Guid ClassroomId,
     DateTime StartTime,
-    DateTime EndTime
-);
+    DateTime EndTime);
 ```
-
----
-
-## 9.5. CheckAvailabilityResult
 
 ```csharp
 public record CheckAvailabilityResult(
     bool IsAvailable,
-    string? ErrorCode
-);
+    string? ErrorCode);
 ```
-
----
-
-## 9.6. ApproveBookingRequest
 
 ```csharp
 public record ApproveBookingRequest(
     Guid BookingId,
-    Guid AdminId
-);
+    Guid AdminId);
 ```
 
----
-
-## 9.7. ReserveSlotRequest
+```csharp
+public record RejectBookingRequest(
+    Guid BookingId,
+    Guid AdminId);
+```
 
 ```csharp
 public record ReserveSlotRequest(
     Guid BookingId,
     Guid ClassroomId,
     DateTime StartTime,
-    DateTime EndTime
-);
+    DateTime EndTime);
 ```
-
----
-
-## 9.8. ScheduleSlotDto
 
 ```csharp
 public record ScheduleSlotDto(
@@ -105,70 +135,127 @@ public record ScheduleSlotDto(
     Guid ClassroomId,
     DateTime StartTime,
     DateTime EndTime,
-    string Status
-);
+    string Status);
 ```
-
----
-
-## 9.9. UserDto
-
-```csharp
-public record UserDto(
-    Guid Id,
-    string FullName,
-    string Email,
-    string Role
-);
-```
-
-## 9.10. ReleaseSlotRequest
 
 ```csharp
 public record ReleaseSlotRequest(
     Guid BookingId,
     Guid ClassroomId,
     DateTime StartTime,
-    DateTime EndTime
-);
+    DateTime EndTime);
 ```
-
-## 9.11. ReleaseSlotResult
 
 ```csharp
 public record ReleaseSlotResult(
     bool Success,
-    string? ErrorCode
-);
+    string? ErrorCode);
+```
+
+```csharp
+public record UserDto(
+    Guid Id,
+    string FullName,
+    string Email,
+    string Role);
 ```
 
 ---
 
-## 10. Описание API
+## 4. Дополнительные DTO каталога, пользователей и администрирования
+
+```csharp
+public record ClassroomFilter(
+    string? Building = null,
+    string? Type = null,
+    int? MinCapacity = null,
+    string? Status = null);
+```
+
+```csharp
+public record CreateClassroomRequest(
+    string Name,
+    string Building,
+    int Capacity,
+    string Type);
+```
+
+```csharp
+public record UpdateClassroomRequest(
+    string Name,
+    string Building,
+    int Capacity,
+    string Type);
+```
+
+```csharp
+public record UpdateClassroomStatusRequest(string Status);
+```
+
+```csharp
+public record CreateUserRequest(
+    string FullName,
+    string Email,
+    string Role,
+    string Password);
+```
+
+---
+
+## 5. HTTP API
 
 Клиентское приложение взаимодействует с системой через HTTP API.
 
-Предполагаются следующие основные точки входа.
-
 | Метод | Адрес | Назначение |
 |---|---|---|
-| `GET` | `/api/classrooms` | Получение списка аудиторий |
+| `GET` | `/api/classrooms` | Получение каталога аудиторий с фильтрами |
 | `GET` | `/api/classrooms/{id}` | Получение информации об аудитории |
 | `GET` | `/api/classrooms/{id}/schedule` | Получение расписания аудитории |
-| `POST` | `/api/bookings` | Создание заявки на бронирование |
-| `GET` | `/api/bookings/{id}` | Получение заявки |
-| `GET` | `/api/bookings/user/{userId}` | Получение заявок пользователя |
-| `POST` | `/api/bookings/{id}/approve` | Подтверждение заявки (админ) |
-| `POST` | `/api/bookings/{id}/reject` | Отклонение заявки (админ) |
-| `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
+| `POST` | `/api/classrooms` | Добавление аудитории |
+| `PUT` | `/api/classrooms/{id}` | Изменение аудитории |
+| `PATCH` | `/api/classrooms/{id}/status` | Изменение состояния аудитории |
+| `GET` | `/api/users` | Получение списка пользователей |
 | `GET` | `/api/users/{id}` | Получение данных пользователя |
+| `POST` | `/api/users` | Создание пользователя |
+| `POST` | `/api/bookings` | Создание заявки на бронирование |
+| `GET` | `/api/bookings` | Получение всех заявок |
+| `GET` | `/api/bookings/{id}` | Получение заявки по идентификатору |
+| `GET` | `/api/bookings/user/{userId}` | Получение заявок пользователя |
+| `POST` | `/api/bookings/{id}/approve` | Подтверждение заявки |
+| `POST` | `/api/bookings/{id}/reject` | Отклонение заявки |
+| `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
+| `GET` | `/openapi/v1.json` | Документ OpenAPI, публикуется только в Development |
 
-Контракт API на последующих этапах может быть дополнительно описан средствами OpenAPI.
+---
 
-# 11. Протокол взаимодействия № 1  
-## Проверка доступности аудитории и предотвращение конфликтов расписания
+## 6. Правила доступа
 
-### 11.1. Инициатор и получатель
+| Операция | Доступ |
+|---|---|
+| Просмотр каталога, аудитории и расписания | Анонимно |
+| Создание заявки | Аутентифицирован |
+| Отмена своей заявки до подтверждения | Аутентифицирован |
+| Отмена подтверждённого бронирования | Роль `Admin` |
+| Подтверждение заявки | Роль `Admin` |
+| Отклонение заявки | Роль `Admin` |
+| Просмотр всех заявок | Роль `Admin` |
+| Управление аудиториями | Роль `Admin` |
+| Управление пользователями | Роль `Admin` |
+| Смена своего пароля | Аутентифицирован |
+
+Для запросов `/api/*` вместо перенаправления на страницу входа возвращаются:
+
+| Состояние | Код HTTP |
+|---|---:|
+| Пользователь не аутентифицирован | `401` |
+| Недостаточно прав | `403` |
+
+Клиент больше не передаёт `isAdmin` или `AdminId`.
+Идентификатор пользователя и роль берутся из утверждений аутентификации.
+
+---
+
+## 7. Протокол проверки доступности аудитории
 
 **Инициатор:**
 
@@ -182,37 +269,24 @@ BookingModule
 ScheduleModule
 ```
 
----
+Протокол используется при создании заявки на бронирование.
+Перед сохранением заявки необходимо убедиться, что выбранная аудитория свободна на указанный временной интервал и конфликт расписания отсутствует.
 
-### 11.2. Назначение
-
-Протокол используется при создании заявки на бронирование. Перед сохранением заявки необходимо убедиться, что выбранная аудитория свободна на указанный временной интервал и конфликт расписания отсутствует.
-
----
-
-### 11.3. Механизм вызова
-
-Асинхронный вызов через интерфейс C#:
+### 7.1. Интерфейс
 
 ```csharp
 IScheduleConflictService
 ```
 
-Зависимость передается через механизм Dependency Injection.
-
----
-
-### 11.4. Точка входа
+Зависимость передаётся через механизм Dependency Injection.
 
 ```csharp
 Task<CheckAvailabilityResult> CheckAvailabilityAsync(
     CheckAvailabilityRequest request,
-    CancellationToken cancellationToken);
+    CancellationToken cancellationToken = default);
 ```
 
----
-
-### 11.5. Формат запроса
+### 7.2. Пример запроса
 
 ```json
 {
@@ -222,9 +296,7 @@ Task<CheckAvailabilityResult> CheckAvailabilityAsync(
 }
 ```
 
----
-
-### 11.6. Успешный ответ
+### 7.3. Пример успешного ответа
 
 ```json
 {
@@ -233,20 +305,18 @@ Task<CheckAvailabilityResult> CheckAvailabilityAsync(
 }
 ```
 
----
-
-### 11.7. Ошибки
-
-Возможные ошибки:
+### 7.4. Возможные ошибки
 
 | Код | Описание |
 |---|---|
 | `CLASSROOM_NOT_FOUND` | Аудитория не существует |
 | `SCHEDULE_CONFLICT` | Аудитория занята на выбранный интервал |
-| `INVALID_TIME_INTERVAL` | Некорректный временной интервал (конец раньше начала) |
-| `CLASSROOM_UNAVAILABLE` | Аудитория недоступна (ремонт, обслуживание) |
+| `INVALID_TIME_INTERVAL` | Некорректный временной интервал |
+| `CLASSROOM_UNAVAILABLE` | Аудитория недоступна |
+| `STORAGE_BUSY` | База данных занята, повторы исчерпаны |
+| `INTERNAL_ERROR` | Системная ошибка |
 
-Пример:
+Пример ошибки:
 
 ```json
 {
@@ -255,9 +325,7 @@ Task<CheckAvailabilityResult> CheckAvailabilityAsync(
 }
 ```
 
----
-
-### 11.8. Таймаут
+### 7.5. Таймаут
 
 Операция должна завершиться не более чем за:
 
@@ -267,56 +335,39 @@ Task<CheckAvailabilityResult> CheckAvailabilityAsync(
 
 При отмене запроса используется `CancellationToken`.
 
----
-
-### 11.9. Повторная отправка
+### 7.6. Повторы
 
 Автоматический повтор операции проверки не выполняется.
-Причина: повторный вызов может вернуть иной результат, если за время между вызовами расписание изменилось. 
+
+Причина: повторный вызов может вернуть иной результат, если за время между вызовами расписание изменилось.
 
 Повтор выполняется только при явной необходимости с повторной проверкой результата.
 
----
-
-### 11.10. Аутентификация
-
-Дополнительная аутентификация между модулями не выполняется, поскольку они работают внутри одного серверного приложения.
-
-Проверка прав пользователя выполняется на уровне API.
-
----
-
-### 11.11. Версия контракта
+### 7.7. Версия контракта
 
 ```text
 ScheduleConflictContract v1
 ```
 
----
-
-### 11.12. Пример обмена
+### 7.8. Схема обмена
 
 ```mermaid
 sequenceDiagram
     participant B as BookingModule
     participant S as ScheduleModule
+
     B->>S: CheckAvailabilityAsync(...)
-    S->>S: Проверка существования аудитории
+    S->>S: Проверка корректности интервала
     S->>S: Проверка пересечения интервалов
-    S->>S: Проверка состояния аудитории
     S-->>B: CheckAvailabilityResult
 ```
 
 При отсутствии конфликта `BookingModule` продолжает создание заявки.
-
 При ошибке `SCHEDULE_CONFLICT` заявка не создаётся, пользователю возвращается информация о конфликте.
 
 ---
 
-# 12. Протокол взаимодействия № 2  
-## Подтверждение заявки на бронирование администратором
-
-### 12.1. Инициатор и получатель
+## 8. Протокол резервирования временного слота
 
 **Инициатор:**
 
@@ -330,35 +381,34 @@ BookingModule
 ScheduleModule
 ```
 
----
-
-### 12.2. Назначение
-
 После того как администратор подтверждает заявку на бронирование, необходимо зарезервировать временной слот в расписании аудитории, чтобы предотвратить бронирование этого же интервала другими пользователями.
 
----
-
-### 12.3. Механизм вызова
-
-Асинхронный вызов через интерфейс:
+### 8.1. Интерфейс
 
 ```csharp
 IScheduleReservationService
 ```
 
----
-
-### 12.4. Точка входа
-
 ```csharp
 Task<ScheduleSlotDto> ReserveSlotAsync(
     ReserveSlotRequest request,
-    CancellationToken cancellationToken);
+    DbTransaction? transaction = null,
+    CancellationToken cancellationToken = default);
 ```
 
----
+Параметр `transaction` позволяет выполнить резервирование во внешней транзакции базы данных.
 
-### 12.5. Формат запроса
+Если `transaction` равен `null`, операция выполняется автономно.
+
+Если `transaction` передан, `ScheduleModule`:
+
+1. использует общее соединение базы данных;
+2. участвует во внешней транзакции;
+3. не выполняет собственную независимую транзакцию;
+4. не выполняет собственный `Commit`;
+5. ожидает фиксации или отката внешней транзакции от `BookingModule`.
+
+### 8.2. Пример запроса
 
 ```json
 {
@@ -369,9 +419,7 @@ Task<ScheduleSlotDto> ReserveSlotAsync(
 }
 ```
 
----
-
-### 12.6. Успешный ответ
+### 8.3. Пример успешного ответа
 
 ```json
 {
@@ -383,16 +431,15 @@ Task<ScheduleSlotDto> ReserveSlotAsync(
 }
 ```
 
----
-
-### 12.7. Ошибки
+### 8.4. Возможные ошибки
 
 | Код | Описание |
 |---|---|
-| `BOOKING_NOT_FOUND` | Заявка не существует |
-| `SLOT_ALREADY_RESERVED` | Слот уже зарезервирован другой заявкой |
+| `INVALID_REQUEST` | Пустой `BookingId` или `ClassroomId` |
 | `INVALID_TIME_INTERVAL` | Некорректный временной интервал |
-| `CLASSROOM_NOT_FOUND` | Аудитория не найдена |
+| `SLOT_ALREADY_RESERVED` | Слот уже зарезервирован другой заявкой либо заявка уже имеет слот с другим интервалом |
+| `STORAGE_BUSY` | База данных занята, повторы исчерпаны |
+| `INTERNAL_ERROR` | Системная ошибка |
 
 Пример ошибки:
 
@@ -402,9 +449,15 @@ Task<ScheduleSlotDto> ReserveSlotAsync(
 }
 ```
 
----
+### 8.5. Идемпотентность
 
-### 12.8. Таймаут
+`BookingId` используется для предотвращения создания нескольких резервирований по одной заявке.
+
+Повторный запрос допускается только после проверки того, что слот для данной заявки ещё не зарезервирован.
+
+Если для заявки уже существует слот с тем же интервалом и статусом `Booked`, операция возвращает существующий слот.
+
+### 8.6. Таймаут
 
 Максимальное ожидаемое время выполнения:
 
@@ -412,81 +465,85 @@ Task<ScheduleSlotDto> ReserveSlotAsync(
 3 секунды
 ```
 
----
+### 8.7. Повторы
 
-### 12.9. Повторная отправка
+Для автономной операции допускаются повторные попытки при ошибке `SQLITE_BUSY` или `SQLITE_LOCKED`.
 
-Повторный запрос допускается только после проверки того, что слот для данной заявки ещё не зарезервирован. 
+Для операции во внешней транзакции автоматические повторы не выполняются.
+Сбой приводит к откату внешней транзакции.
 
-`BookingId` используется для предотвращения создания нескольких резервирований по одной заявке.
+### 8.8. Аутентификация
 
----
+Внутренняя аутентификация между модулями не требуется.
 
-### 12.10. Аутентификация
+Доступ к операции подтверждения заявки предварительно проверяется на уровне API.
 
-Внутренняя аутентификация между модулями не требуется. 
-
-Доступ к операции подтверждения заявки предварительно проверяется на уровне API (проверка роли Admin).
-
----
-
-### 12.11. Версия контракта
+### 8.9. Версия контракта
 
 ```text
 ScheduleReservationContract v1
 ```
 
----
-
-### 12.12. Пример обмена
+### 8.10. Схема обмена
 
 ```mermaid
 sequenceDiagram
     participant B as BookingModule
     participant S as ScheduleModule
+
     B->>S: ReserveSlotAsync(...)
     S->>S: Проверка данных
     S->>S: Проверка доступности слота
-    S->>S: Создание записи в расписании
+    S->>S: Создание или восстановление записи в расписании
     S-->>B: ScheduleSlotDto
 ```
 
 ---
 
-## 13. Протокол взаимодействия № 3
-Освобождение временного слота при отмене бронирования
+## 9. Протокол освобождения временного слота
 
-### 13.1. Инициатор и получатель
+**Инициатор:**
 
-Инициатор:
-
+```text
 BookingModule
+```
 
-Получатель:
+**Получатель:**
 
+```text
 ScheduleModule
+```
 
-### 13.2. Назначение
+Протокол используется при отмене заявки пользователем до подтверждения и при отмене подтверждённого бронирования администратором.
 
-Протокол используется при отмене заявки пользователем до подтверждения и при отмене подтверждённого бронирования администратором. Необходимо освободить временной слот аудитории, чтобы интервал снова стал доступен для бронирования.
+Необходимо освободить временной слот аудитории, чтобы интервал снова стал доступен для бронирования.
 
-### 13.3. Механизм вызова
+### 9.1. Интерфейс
 
-Асинхронный вызов через интерфейс C#:
-
-`IScheduleReleaseService`
-
-Зависимость передаётся через механизм Dependency Injection.
-
-### 13.4. Точка входа
+```csharp
+IScheduleReleaseService
+```
 
 ```csharp
 Task<ReleaseSlotResult> ReleaseSlotAsync(
     ReleaseSlotRequest request,
-    CancellationToken cancellationToken);
+    DbTransaction? transaction = null,
+    CancellationToken cancellationToken = default);
 ```
 
-### 13.5. Формат запроса
+Параметр `transaction` позволяет выполнить освобождение слота во внешней транзакции базы данных.
+
+Если `transaction` равен `null`, операция выполняется автономно.
+
+Если `transaction` передан, `ScheduleModule`:
+
+1. использует общее соединение базы данных;
+2. участвует во внешней транзакции;
+3. не выполняет собственную независимую транзакцию;
+4. не выполняет собственный `Commit`;
+5. ожидает фиксации или отката внешней транзакции от `BookingModule`.
+
+### 9.2. Пример запроса
 
 ```json
 {
@@ -497,7 +554,7 @@ Task<ReleaseSlotResult> ReleaseSlotAsync(
 }
 ```
 
-### 13.6. Успешный ответ
+### 9.3. Пример успешного ответа
 
 ```json
 {
@@ -506,16 +563,16 @@ Task<ReleaseSlotResult> ReleaseSlotAsync(
 }
 ```
 
-### 13.7. Ошибки
+### 9.4. Возможные ошибки
 
 | Код | Описание |
-| --- | --- |
-| BOOKING_NOT_FOUND | Заявка не существует |
-| SLOT_NOT_RESERVED | Слот не зарезервирован для данной заявки |
-| INVALID_TIME_INTERVAL | Некорректный временной интервал |
-| CLASSROOM_NOT_FOUND | Аудитория не найдена |
+|---|---|
+| `INVALID_TIME_INTERVAL` | Некорректный временной интервал |
+| `SLOT_NOT_RESERVED` | Слот не соответствует заявке при автономном вызове |
+| `STORAGE_BUSY` | База данных занята, повторы исчерпаны |
+| `INTERNAL_ERROR` | Системная ошибка |
 
-Пример:
+Пример ошибки:
 
 ```json
 {
@@ -524,15 +581,7 @@ Task<ReleaseSlotResult> ReleaseSlotAsync(
 }
 ```
 
-### 13.8. Таймаут
-
-Операция должна завершиться не более чем за:
-
-3 секунды
-
-При отмене запроса используется `CancellationToken`.
-
-### 13.9. Повторная отправка
+### 9.5. Идемпотентность
 
 Операция идемпотентна по `BookingId`.
 
@@ -545,40 +594,77 @@ Task<ReleaseSlotResult> ReleaseSlotAsync(
 }
 ```
 
+Если слот отсутствует, операция считается успешной.
+Интервал в этом случае уже считается свободным.
+
+Если слот уже имеет статус `Free`, операция считается успешной.
+
+### 9.6. Проверка соответствия интервала
+
+При освобождении слота выполняется проверка соответствия временного интервала.
+
+Если интервал слота не совпадает с интервалом заявки:
+
+1. при автономном вызове операция возвращает `SLOT_NOT_RESERVED`;
+2. при вызове во внешней транзакции отмены бронирования слот освобождается по `BookingId`;
+3. расхождение журналируется уровнем `Error`.
+
+Это позволяет завершить отмену подтверждённого бронирования без остаточного занятого слота.
+
+### 9.7. Таймаут
+
+Операция должна завершиться не более чем за:
+
+```text
+3 секунды
+```
+
+При отмене запроса используется `CancellationToken`.
+
+### 9.8. Повторы
+
 Автоматический повтор не требуется при ошибке `SLOT_NOT_RESERVED`, если заявка уже отменена ранее.
 
-### 13.10. Аутентификация
+Для автономной операции допускаются повторные попытки при ошибке `SQLITE_BUSY` или `SQLITE_LOCKED`.
+
+Для операции во внешней транзакции автоматические повторы не выполняются.
+Сбой приводит к откату внешней транзакции.
+
+### 9.9. Аутентификация
 
 Дополнительная аутентификация между модулями не выполняется, поскольку они работают внутри одного серверного приложения.
 
 Проверка прав пользователя выполняется на уровне API:
+
 - владелец заявки может отменить свою заявку до подтверждения;
 - администратор может отменить подтверждённое бронирование.
 
-### 13.11. Версия контракта
+### 9.10. Версия контракта
 
+```text
 ScheduleReleaseContract v1
+```
 
-### 13.12. Пример обмена
+### 9.11. Схема обмена
 
 ```mermaid
 sequenceDiagram
     participant B as BookingModule
     participant S as ScheduleModule
+
     B->>S: ReleaseSlotAsync(...)
-    S->>S: Проверка существования заявки
-    S->>S: Проверка зарезервированного слота
+    S->>S: Поиск слота по BookingId
+    S->>S: Проверка состояния слота
+    S->>S: Проверка соответствия интервала
     S->>S: Освобождение временного интервала
     S-->>B: ReleaseSlotResult
 ```
 
 При успешном освобождении слота `BookingModule` устанавливает статус заявки `Cancelled`.
 
-При ошибке `SLOT_NOT_RESERVED` модуль проверяет, не была ли заявка уже отменена ранее. Если слот не принадлежит данной заявке, операция завершается ошибкой.
+---
 
-## 14. Интерфейсы служб контрактов
-
-### 14.1. Контракт проверки доступности расписания
+## 10. Интерфейсы служб контрактов
 
 ```csharp
 public interface IScheduleConflictService
@@ -589,29 +675,36 @@ public interface IScheduleConflictService
 }
 ```
 
-### 14.2. Контракт резервирования временного слота
-
 ```csharp
 public interface IScheduleReservationService
 {
     Task<ScheduleSlotDto> ReserveSlotAsync(
         ReserveSlotRequest request,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default);
 }
 ```
-
-### 14.3. Контракт освобождения временного слота
 
 ```csharp
 public interface IScheduleReleaseService
 {
     Task<ReleaseSlotResult> ReleaseSlotAsync(
         ReleaseSlotRequest request,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default);
 }
 ```
 
-### 14.4. Контракт модуля бронирования
+```csharp
+public interface IScheduleQueryService
+{
+    Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(
+        Guid classroomId,
+        DateTime? rangeStart = null,
+        DateTime? rangeEnd = null,
+        CancellationToken cancellationToken = default);
+}
+```
 
 ```csharp
 public interface IBookingService
@@ -624,15 +717,91 @@ public interface IBookingService
         ApproveBookingRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<BookingDto> RejectBookingAsync(
+        RejectBookingRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<BookingDto> CancelBookingAsync(
         Guid bookingId,
         Guid userId,
         bool isAdmin,
         CancellationToken cancellationToken = default);
+
+    Task<BookingDto> GetBookingAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(
+        CancellationToken cancellationToken = default);
 }
 ```
 
-### 14.5. Исключение контракта
+```csharp
+public interface IClassroomService
+{
+    Task<IReadOnlyList<ClassroomDto>> GetClassroomsAsync(
+        ClassroomFilter? filter = null,
+        CancellationToken cancellationToken = default);
+
+    Task<ClassroomDto?> GetClassroomAsync(
+        Guid classroomId,
+        CancellationToken cancellationToken = default);
+
+    Task<ClassroomDto> CreateClassroomAsync(
+        CreateClassroomRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<ClassroomDto> UpdateClassroomAsync(
+        Guid classroomId,
+        UpdateClassroomRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<ClassroomDto> SetClassroomStatusAsync(
+        Guid classroomId,
+        string status,
+        CancellationToken cancellationToken = default);
+}
+```
+
+```csharp
+public interface IUserService
+{
+    Task<IReadOnlyList<UserDto>> GetUsersAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<UserDto?> GetUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<UserDto> CreateUserAsync(
+        CreateUserRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default);
+}
+```
+
+```csharp
+public interface IAuthService
+{
+    Task<UserDto?> AuthenticateAsync(
+        string email,
+        string password,
+        CancellationToken cancellationToken = default);
+}
+```
+
+---
+
+## 11. Исключение нарушения контракта
 
 ```csharp
 public sealed class ContractOperationException : Exception
@@ -653,135 +822,186 @@ public sealed class ContractOperationException : Exception
 }
 ```
 
----
-
-## 15. Контракты, добавленные при разработке приложения
-
-### 15.1. Дополнительные модели
-
-```csharp
-public record ClassroomFilter(string? Building = null, string? Type = null, int? MinCapacity = null, string? Status = null);
-public record CreateClassroomRequest(string Name, string Building, int Capacity, string Type);
-public record UpdateClassroomRequest(string Name, string Building, int Capacity, string Type);
-public record UpdateClassroomStatusRequest(string Status);
-public record CreateUserRequest(string FullName, string Email, string Role, string Password);
-public record RejectBookingRequest(Guid BookingId, Guid AdminId);
-```
-
-### 15.2. Интерфейсы модулей
-
-```csharp
-public interface IClassroomService
-{
-    Task<IReadOnlyList<ClassroomDto>> GetClassroomsAsync(ClassroomFilter? filter = null, CancellationToken cancellationToken = default);
-    Task<ClassroomDto?> GetClassroomAsync(Guid classroomId, CancellationToken cancellationToken = default);
-    Task<ClassroomDto> CreateClassroomAsync(CreateClassroomRequest request, CancellationToken cancellationToken = default);
-    Task<ClassroomDto> UpdateClassroomAsync(Guid classroomId, UpdateClassroomRequest request, CancellationToken cancellationToken = default);
-    Task<ClassroomDto> SetClassroomStatusAsync(Guid classroomId, string status, CancellationToken cancellationToken = default);
-}
-
-public interface IUserService
-{
-    Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default);
-    Task<UserDto?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
-    Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
-    Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken cancellationToken = default)
-}
-
-public interface IScheduleQueryService
-{
-    Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(Guid classroomId, DateTime? rangeStart = null, DateTime? rangeEnd = null, CancellationToken cancellationToken = default);
-}
-```
-
-### 15.3. Расширение контракта бронирования
-
-В `IBookingService` добавлены операции чтения и отклонения:
-
-```csharp
-Task<BookingDto> GetBookingAsync(Guid bookingId, CancellationToken cancellationToken = default);
-Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(Guid userId, CancellationToken cancellationToken = default);
-Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(CancellationToken cancellationToken = default);
-Task<BookingDto> RejectBookingAsync(RejectBookingRequest request, CancellationToken cancellationToken = default);
-```
-
-### 15.4. Коды ошибок и HTTP-ответы
-
 Единый обработчик `ContractOperationExceptionFilter` возвращает `ProblemDetails` с полем `errorCode`.
 
-| Код | HTTP | Причина |
-|---|---|---|
-| `INVALID_TIME_INTERVAL` | 400 | Конец интервала не позже начала |
-| `INVALID_REQUEST` | 400 | Пустые поля, `Guid.Empty`, интервал в прошлом, дубль e-mail |
-| `INVALID_BOOKING_STATUS` | 400 | Операция недопустима для текущего статуса заявки |
-| `INVALID_CLASSROOM_STATUS` | 400 | Неизвестное состояние аудитории |
-| `INVALID_USER_ROLE` | 400 | Неизвестная роль |
-| `FORBIDDEN` | 403 | Отмена чужой заявки без роли Admin |
-| `BOOKING_NOT_FOUND` | 404 | Заявка не найдена |
-| `CLASSROOM_NOT_FOUND` | 404 | Аудитория не найдена |
-| `USER_NOT_FOUND` | 404 | Пользователь не найден |
-| `SCHEDULE_CONFLICT` | 409 | Пересечение интервалов |
-| `SLOT_ALREADY_RESERVED` | 409 | Слот занят другой заявкой |
-| `SLOT_NOT_RESERVED` | 409 | Слот не принадлежит заявке |
-| `CLASSROOM_UNAVAILABLE` | 409 | Аудитория недоступна |
-| `STORAGE_BUSY` | 503 | БД занята, повторы исчерпаны |
-| неизвестный код, `INTERNAL_ERROR` | 500 | Системная ошибка, журнал уровня Error |
+Пример тела ошибки:
 
-### 15.5. Реализованные точки входа
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+  "title": "Ошибка выполнения операции",
+  "status": 409,
+  "detail": "SLOT_ALREADY_RESERVED",
+  "errorCode": "SLOT_ALREADY_RESERVED"
+}
+```
 
-| Метод | Адрес | Назначение |
-|---|---|---|
-| `GET` | `/api/classrooms` | Каталог с фильтрами `building`, `type`, `minCapacity`, `status` |
-| `GET` | `/api/classrooms/{id}` | Информация об аудитории |
-| `GET` | `/api/classrooms/{id}/schedule` | Расписание занятости (`from`, `to`) |
-| `POST` | `/api/classrooms` | Добавление аудитории |
-| `PUT` | `/api/classrooms/{id}` | Изменение информации об аудитории |
-| `PATCH` | `/api/classrooms/{id}/status` | Изменение состояния аудитории |
-| `GET` | `/api/users` | Список пользователей |
-| `GET` | `/api/users/{id}` | Данные пользователя |
-| `POST` | `/api/users` | Регистрация пользователя |
-| `POST` | `/api/bookings` | Создание заявки |
-| `GET` | `/api/bookings` | Все заявки |
-| `GET` | `/api/bookings/{id}` | Заявка по идентификатору |
-| `GET` | `/api/bookings/user/{userId}` | История заявок пользователя |
-| `POST` | `/api/bookings/{id}/approve` | Подтверждение заявки |
-| `POST` | `/api/bookings/{id}/reject` | Отклонение заявки |
-| `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
-| `GET` | `/openapi/v1.json` | Документ OpenAPI (публикуется только в Development) |
+---
 
-## 15.6. Правила времени
+## 12. Коды ошибок
 
-Все интервалы хранятся и сравниваются в UTC (`ContractTime`).
-Значение со смещением приводится к UTC; значение без смещения трактуется как UTC.
-Ответы API возвращают время с `DateTimeKind.Utc`.
-
-## 15.7. Сквозной идентификатор
-
-Каждый HTTP-запрос получает `CorrelationId` (заголовок `X-Correlation-Id`, иначе новый GUID).
-Значение возвращается в ответе и попадает в область журналирования всех модулей (`docs/logging.md`).
-
-## 15.8. Целостность межмодульных операций
-
-Подтверждение и отмена заявки затрагивают два хранилища (Bookings и Schedule).
-При сбое сохранения статуса выполняется компенсирующая операция:
-освобождение слота при подтверждении и повторное резервирование при отмене.
-Сбой компенсации журналируется уровнем Error; остаточный риск фиксируется в ADR-004.
-
-## 15.9. Аутентификация и авторизация
-
-Аутентификация выполняется через форму `/Account/Login` (e-mail и пароль, `PasswordHasher`).
-Результат — защищенная cookie (8 часов, скользящее продление, `HttpOnly`, `SameSite=Lax`).
-
-Идентификатор пользователя и роль берутся из утверждений `ClaimTypes.NameIdentifier` и `ClaimTypes.Role`.
-Клиент больше не передает `isAdmin` и `AdminId` — открытый риск этапа 5 (§9) закрыт.
-
-| Операция | Доступ |
+| Код | Описание |
 |---|---|
-| Просмотр каталога, аудитории и расписания | анонимно |
-| Создание заявки, отмена своей заявки | аутентифицирован |
-| Подтверждение, отклонение, отмена любой заявки | роль Admin |
-| Список всех заявок | роль Admin |
-| Управление аудиториями и пользователями | роль Admin |
-| Смена своего пароля | аутентифицирован |
+| `INVALID_TIME_INTERVAL` | Конец интервала не позже начала |
+| `INVALID_REQUEST` | Пустые поля, `Guid.Empty`, некорректные данные запроса |
+| `INVALID_BOOKING_STATUS` | Операция недопустима для текущего статуса заявки |
+| `INVALID_CLASSROOM_STATUS` | Неизвестное состояние аудитории |
+| `INVALID_USER_ROLE` | Неизвестная роль пользователя |
+| `FORBIDDEN` | Операция запрещена для текущего пользователя |
+| `BOOKING_NOT_FOUND` | Заявка не найдена |
+| `CLASSROOM_NOT_FOUND` | Аудитория не найдена |
+| `USER_NOT_FOUND` | Пользователь не найден |
+| `SCHEDULE_CONFLICT` | Пересечение временных интервалов |
+| `SLOT_ALREADY_RESERVED` | Слот занят другой заявкой либо заявка уже имеет слот с другим интервалом |
+| `SLOT_NOT_RESERVED` | Слот не соответствует заявке |
+| `CLASSROOM_UNAVAILABLE` | Аудитория недоступна |
+| `STORAGE_BUSY` | База данных занята, повторы исчерпаны |
+| `INTERNAL_ERROR` | Системная ошибка |
 
-Для запросов `/api/*` вместо перенаправления на страницу входа возвращаются `401` и `403`.
+---
+
+## 13. Сопоставление кодов ошибок с HTTP-статусами
+
+| Код | HTTP | Причина |
+|---|---:|---|
+| `INVALID_TIME_INTERVAL` | `400` | Конец интервала не позже начала |
+| `INVALID_REQUEST` | `400` | Пустые поля, `Guid.Empty`, некорректные данные запроса |
+| `INVALID_BOOKING_STATUS` | `400` | Операция недопустима для текущего статуса заявки |
+| `INVALID_CLASSROOM_STATUS` | `400` | Неизвестное состояние аудитории |
+| `INVALID_USER_ROLE` | `400` | Неизвестная роль пользователя |
+| `FORBIDDEN` | `403` | Отмена чужой заявки без роли `Admin` или другая запрещённая операция |
+| `BOOKING_NOT_FOUND` | `404` | Заявка не найдена |
+| `CLASSROOM_NOT_FOUND` | `404` | Аудитория не найдена |
+| `USER_NOT_FOUND` | `404` | Пользователь не найден |
+| `SCHEDULE_CONFLICT` | `409` | Пересечение интервалов |
+| `SLOT_ALREADY_RESERVED` | `409` | Слот занят другой заявкой |
+| `SLOT_NOT_RESERVED` | `409` | Слот не принадлежит заявке или не соответствует интервалу |
+| `CLASSROOM_UNAVAILABLE` | `409` | Аудитория недоступна |
+| `STORAGE_BUSY` | `503` | База данных занята, повторы исчерпаны |
+| `INTERNAL_ERROR` | `500` | Системная ошибка, журнал уровня `Error` |
+| неизвестный код | `500` | Системная ошибка, журнал уровня `Error` |
+
+---
+
+## 14. Транзакционность и согласованность
+
+Подтверждение и отмена заявки затрагивают два хранилища:
+
+1. хранилище заявок;
+2. хранилище расписания.
+
+Для этих операций используется одна сериализуемая транзакция базы данных.
+
+### 14.1. Подтверждение заявки
+
+Операция `ApproveBookingAsync`:
+
+1. проверяет права администратора;
+2. открывает общее соединение с базой данных;
+3. начинает транзакцию хранилища заявок;
+4. передаёт объект `DbTransaction` в `ScheduleModule`;
+5. выполняет резервирование слота;
+6. изменяет статус заявки на `Approved`;
+7. фиксирует транзакцию только после успешного выполнения обеих частей.
+
+Если любой шаг завершается ошибкой, выполняется откат транзакции.
+
+### 14.2. Отмена подтверждённого бронирования
+
+Операция `CancelBookingAsync`:
+
+1. открывает общее соединение с базой данных;
+2. начинает транзакцию хранилища заявок;
+3. передаёт объект `DbTransaction` в `ScheduleModule`;
+4. выполняет освобождение слота;
+5. изменяет статус заявки на `Cancelled`;
+6. фиксирует транзакцию только после успешного выполнения обеих частей.
+
+Если любой шаг завершается ошибкой, выполняется откат транзакции.
+
+### 14.3. Компенсирующие операции
+
+Компенсация для подтверждения и отмены не применяется.
+
+При сбое выполняется откат транзакции.
+
+### 14.4. Отмена клиентского запроса
+
+Проверка `CancellationToken` выполняется до начала мутаций.
+
+После начала транзакции внутренние операции используют `CancellationToken.None`.
+
+Это предотвращает появление промежуточного состояния при отмене HTTP-запроса.
+
+Если отмена произошла до начала транзакции, изменения не выполняются.
+
+Если отмена или сбой произошли после начала транзакции, изменения откатываются.
+
+### 14.5. Обработка `SLOT_NOT_RESERVED` при отмене
+
+Если при отмене подтверждённого бронирования слот отсутствует, интервал считается свободным.
+
+Если при освобождении обнаружено несоответствие интервала:
+
+1. при автономном вызове возвращается `SLOT_NOT_RESERVED`;
+2. при вызове во внешней транзакции отмены бронирования слот освобождается по `BookingId`;
+3. расхождение журналируется уровнем `Error`.
+
+Это позволяет завершить отмену подтверждённого бронирования и не оставить слот в состоянии `Booked`.
+
+---
+
+## 15. Аутентификация и авторизация
+
+Аутентификация выполняется через форму `/Account/Login`.
+
+Используются:
+
+- e-mail;
+- пароль;
+- `PasswordHasher`.
+
+Результат аутентификации — защищённая cookie.
+
+Параметры cookie:
+
+| Параметр | Значение |
+|---|---|
+| Срок жизни | 8 часов |
+| Скользящее продление | включено |
+| `HttpOnly` | включено |
+| `SameSite` | `Lax` |
+
+Идентификатор пользователя и роль берутся из утверждений:
+
+```text
+ClaimTypes.NameIdentifier
+ClaimTypes.Role
+```
+
+Вне Development:
+
+- включён HTTPS-редирект;
+- включён HSTS;
+- cookie имеет `SecurePolicy = Always`;
+- частота обращений к странице входа ограничена политикой `login`.
+
+Учебные пароли создаются только при запуске в Development.
+
+В Production пароль администратора задаётся переменной окружения:
+
+```text
+Bootstrap__AdminPassword
+```
+
+При её отсутствии вход администратора невозможен.
+
+---
+
+## 16. Версии контрактов
+
+| Контракт | Версия |
+|---|---|
+| Проверка доступности аудитории | `ScheduleConflictContract v1` |
+| Резервирование временного слота | `ScheduleReservationContract v1` |
+| Освобождение временного слота | `ScheduleReleaseContract v1` |

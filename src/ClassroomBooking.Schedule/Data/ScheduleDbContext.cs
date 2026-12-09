@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClassroomBooking.Schedule.Data;
@@ -21,4 +22,9 @@ public sealed class ScheduleDbContext : DbContext
         slot.HasIndex(item => item.BookingId).IsUnique();
         slot.HasIndex(item => new { item.ClassroomId, item.StartTime, item.EndTime });
     }
+
+    public static ScheduleDbContext CreateForConnection(DbConnection connection) =>
+        new(new DbContextOptionsBuilder<ScheduleDbContext>()
+            .UseSqlite(connection)
+            .Options);
 }

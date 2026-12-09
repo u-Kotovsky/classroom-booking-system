@@ -1,3 +1,5 @@
+using System.Data.Common;
+
 namespace ClassroomBooking.Contracts;
 
 public interface IScheduleConflictService
@@ -11,6 +13,7 @@ public interface IScheduleReservationService
 {
     Task<ScheduleSlotDto> ReserveSlotAsync(
         ReserveSlotRequest request,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -18,6 +21,7 @@ public interface IScheduleReleaseService
 {
     Task<ReleaseSlotResult> ReleaseSlotAsync(
         ReleaseSlotRequest request,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default);
 }
 
