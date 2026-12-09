@@ -14,11 +14,109 @@ public class BookingConsistencyIntegrationTests
     private static readonly Guid AdminId = Guid.Parse("11111111-1111-4111-8111-111111111111");
 
     [Fact]
-    public async Task ApproveBooking_WhenStatusSaveFails_ReleasesReservedSlot()
+    public async Task ApproveBooking_WhenCancelledBeforeStart_DoesNotChangeState()
+    {
+        using var context = new IntegrationTestContext();
+
+        var booking = await CreateBookingAsync(context);
+
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            context.Bookings.ApproveBookingAsync(
+                new ApproveBookingRequest(booking.Id, AdminId),
+                cancellation.Token));
+
+        var stored = await context.Bookings.GetBookingAsync(booking.Id);
+
+        Assert.Equal(BookingStatuses.Pending, stored.Status);
+
+        var availability = await context.Schedule.CheckAvailabilityAsync(
+            new CheckAvailabilityRequest(RoomId, booking.StartTime, booking.EndTime));
+
+        Assert.True(availability.IsAvailable);
+    }
+
+    [Fact]
+    public async Task CancelBooking_WhenSlotMissing_CancelsBookingAndKeepsIntervalFree()
+    {
+        using var context = new IntegrationTestContext();
+
+        var booking = await CreateBookingAsync(context);
+
+        await context.Bookings.ApproveBookingAsync(
+            new ApproveBookingRequest(booking.Id, AdminId));
+
+        await context.ExecuteSqlAsync(
+            $"DELETE FROM ScheduleSlots WHERE BookingId = '{booking.Id}'");
+
+        var cancelled = await context.Bookings.CancelBookingAsync(
+            booking.Id,
+            AdminId,
+            isAdmin: true);
+
+        Assert.Equal(BookingStatuses.Cancelled, cancelled.Status);
+
+        var availability = await context.Schedule.CheckAvailabilityAsync(
+            new CheckAvailabilityRequest(RoomId, booking.StartTime, booking.EndTime));
+
+        Assert.True(availability.IsAvailable);
+    }
+
+    [Fact]
+    public async Task ReleaseSlotAsync_WhenSlotMissing_ReturnsSuccess()
+    {
+        using var context = new IntegrationTestContext();
+
+        var booking = await CreateBookingAsync(context);
+
+        await context.Bookings.ApproveBookingAsync(
+            new ApproveBookingRequest(booking.Id, AdminId));
+
+        await context.ExecuteSqlAsync(
+            $"DELETE FROM ScheduleSlots WHERE BookingId = '{booking.Id}'");
+
+        var result = await context.Schedule.ReleaseSlotAsync(
+            new ReleaseSlotRequest(booking.Id, RoomId, booking.StartTime, booking.EndTime));
+
+        Assert.True(result.Success);
+    }
+
+    [Fact]
+    public async Task CancelBooking_WhenSlotMismatch_ReconcilesSlotAndCancelsBooking()
+    {
+        using var context = new IntegrationTestContext();
+
+        var booking = await CreateBookingAsync(context);
+
+        await context.Bookings.ApproveBookingAsync(
+            new ApproveBookingRequest(booking.Id, AdminId));
+
+        var wrongClassroomId = Guid.NewGuid();
+
+        await context.ExecuteSqlAsync(
+            $"UPDATE ScheduleSlots SET ClassroomId = '{wrongClassroomId}' WHERE BookingId = '{booking.Id}'");
+
+        var cancelled = await context.Bookings.CancelBookingAsync(
+            booking.Id,
+            AdminId,
+            isAdmin: true);
+
+        Assert.Equal(BookingStatuses.Cancelled, cancelled.Status);
+
+        var availability = await context.Schedule.CheckAvailabilityAsync(
+            new CheckAvailabilityRequest(RoomId, booking.StartTime, booking.EndTime));
+
+        Assert.True(availability.IsAvailable);
+    }
+
+    [Fact]
+    public async Task ApproveBooking_WhenStatusSaveFails_RollsBackReservation()
     {
         using var context = new IntegrationTestContext();
         var booking = await CreateBookingAsync(context);
-        await context.ExecuteBookingsSqlAsync(FailBookingUpdate);
+        await context.ExecuteSqlAsync(FailBookingUpdate);
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
             context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId)));
@@ -32,12 +130,12 @@ public class BookingConsistencyIntegrationTests
     }
 
     [Fact]
-    public async Task CancelBooking_WhenStatusSaveFails_RestoresReservedSlot()
+    public async Task CancelBooking_WhenStatusSaveFails_RollsBackRelease()
     {
         using var context = new IntegrationTestContext();
         var booking = await CreateBookingAsync(context);
         await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
-        await context.ExecuteBookingsSqlAsync(FailBookingUpdate);
+        await context.ExecuteSqlAsync(FailBookingUpdate);
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
             context.Bookings.CancelBookingAsync(booking.Id, AdminId, isAdmin: true));
