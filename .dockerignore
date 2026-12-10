@@ -1,0 +1,13 @@
+**/.git
+**/.vs
+**/.idea
+**/bin
+**/obj
+**/node_modules
+**/app.db
+**/keys
+**/.env
+**/.env.*
+!.env.example
+**/docs/evidence
+**/.github

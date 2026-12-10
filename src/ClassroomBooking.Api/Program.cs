@@ -182,21 +182,34 @@ static async Task SeedDefaultPasswordsAsync(IServiceProvider services)
 static async Task SeedAdminPasswordAsync(IServiceProvider services, IConfiguration configuration)
 {
     var password = configuration["Bootstrap:AdminPassword"];
+    var logger = services.GetRequiredService<ILogger<Program>>();
+
     if (string.IsNullOrEmpty(password))
     {
-        services.GetRequiredService<ILogger<Program>>().LogWarning(
-            "Bootstrap skipped: {Operation} {Result} Reason={Reason}",
-            "SeedAdminPassword", "Skipped", "Bootstrap:AdminPassword not configured");
-        return;
+        var message = "КРИТИЧЕСКАЯ ОШИБКА: Переменная окружения Bootstrap__AdminPassword не задана. " +
+                      "В режиме Production первоначальный пароль администратора обязателен. " +
+                      "Задайте её в .env файле или окружении контейнера и перезапустите приложение.";
+        logger.LogError(message);
+        throw new InvalidOperationException(message);
     }
+
+    if (password.Length < 8)
+    {
+        var message = "КРИТИЧЕСКАЯ ОШИБКА: Пароль администратора (Bootstrap__AdminPassword) должен быть не короче 8 символов.";
+        logger.LogError(message);
+        throw new InvalidOperationException(message);
+    }
+
     var factory = services.GetRequiredService<IDbContextFactory<UsersDbContext>>();
     var hasher = services.GetRequiredService<IPasswordHasher<UserEntity>>();
     await using var context = await factory.CreateDbContextAsync();
     var admin = await context.Users.FirstOrDefaultAsync(user => user.Email == "admin@edu.local");
+
     if (admin is not null && string.IsNullOrEmpty(admin.PasswordHash))
     {
         admin.PasswordHash = hasher.HashPassword(admin, password);
         await context.SaveChangesAsync();
+        logger.LogInformation("Первоначальный пароль администратора успешно установлен.");
     }
 }
 
