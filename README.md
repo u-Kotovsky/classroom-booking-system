@@ -107,6 +107,7 @@ classroom-booking-system/
  │   ├── project-scope.md
  │   ├── modules.md
  │   ├── architecture.md
+ │   ├── database.md
  │   ├── dependencies.md
  │   ├── contracts.md
  │   ├── testing.md
@@ -120,7 +121,8 @@ classroom-booking-system/
  │       ├── ADR-004-compensating-operations.md
  │       ├── ADR-005-cookie-authentication.md
  │       ├── ADR-006-efcore-sqlite.md
- │       └── ADR-007-equipment-and-slot-blocking.md
+ │       ├── ADR-007-equipment-and-slot-blocking.md
+ │       └── ADR-008-domain-limits-and-integrity.md
  ├── .gitignore
  ├── .editorconfig
  ├── .gitattributes
