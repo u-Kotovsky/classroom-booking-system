@@ -206,4 +206,46 @@ public class ApiHttpTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains(ErrorCodes.ClassroomAlreadyExists, await response.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task CreateBooking_WhenEndBeforeStart_ReturnsBadRequest()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var start = DateTime.UtcNow.AddHours(2);
+        var response = await client.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(StudentId, RoomId, start, start.AddHours(-1), "Lesson"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(ErrorCodes.InvalidTimeInterval, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task DataPersists_AcrossApplicationRestart()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"cb-persist-{Guid.NewGuid():N}.db");
+        try
+        {
+            BookingDto booking;
+            using (var factory = new ApiTestFactory(dbPath))
+            {
+                var client = factory.CreateClient();
+                booking = await CreateBookingAsync(client);
+            }
+            // Второй запуск с тем же файлом БД
+            using (var factory = new ApiTestFactory(dbPath))
+            {
+                var client = factory.CreateClient();
+                var response = await client.GetAsync($"/api/bookings/{booking.Id}");
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var stored = await response.Content.ReadFromJsonAsync<BookingDto>();
+                Assert.Equal(booking.Id, stored!.Id);
+            }
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" })
+                if (File.Exists(dbPath + suffix)) File.Delete(dbPath + suffix);
+        }
+    }
 }

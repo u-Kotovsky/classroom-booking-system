@@ -56,4 +56,24 @@ public class CookieAuthHttpTests
         Assert.True(match.Success);
         return (client, match.Groups[1].Value);
     }
+
+    [Theory]
+    [InlineData("admin@edu.local", "Admin123!", "/api/bookings", HttpStatusCode.OK)]
+    [InlineData("ivanov@edu.local", "Teacher123!", "/api/classrooms", HttpStatusCode.OK)]
+    [InlineData("petrov@edu.local", "Student123!", "/api/classrooms", HttpStatusCode.OK)]
+    public async Task Login_WithValidCredentials_ForEachRole_GrantsAccess(
+    string email, string password, string url, HttpStatusCode expected)
+    {
+        using var factory = new ApiTestFactory(useTestAuth: false);
+        var (client, token) = await GetLoginFormAsync(factory);
+        var response = await client.PostAsync("/Account/Login", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Email"] = email,
+            ["Password"] = password,
+            ["__RequestVerificationToken"] = token
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var apiResponse = await client.GetAsync(url);
+        Assert.Equal(expected, apiResponse.StatusCode);
+    }
 }

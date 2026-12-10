@@ -9,17 +9,19 @@ namespace ClassroomBooking.IntegrationTests;
 internal sealed class ApiTestFactory : WebApplicationFactory<Program>
 {
     private readonly bool _useTestAuth;
-    private readonly string _databasePath = Path.Combine(
-        Path.GetTempPath(),
-        $"classroom-booking-test-{Guid.NewGuid():N}.db");
+    private readonly string _databasePath;
+    private readonly bool _ownsDatabasePath;
 
-    public ApiTestFactory() : this(useTestAuth: true)
-    {
-    }
+    public ApiTestFactory() : this(databasePath: null, useTestAuth: true) { }
 
-    public ApiTestFactory(bool useTestAuth)
+    public ApiTestFactory(bool useTestAuth) : this(databasePath: null, useTestAuth: useTestAuth) { }
+
+    public ApiTestFactory(string? databasePath, bool useTestAuth = true)
     {
         _useTestAuth = useTestAuth;
+        _ownsDatabasePath = databasePath is null;
+        _databasePath = databasePath
+            ?? Path.Combine(Path.GetTempPath(), $"classroom-booking-test-{Guid.NewGuid():N}.db");
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -37,14 +39,15 @@ internal sealed class ApiTestFactory : WebApplicationFactory<Program>
                 options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
                 options.DefaultScheme = TestAuthHandler.SchemeName;
             })
-                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
+                TestAuthHandler.SchemeName, _ => { });
         });
     }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (!disposing)
+        if (!disposing || !_ownsDatabasePath)
         {
             return;
         }

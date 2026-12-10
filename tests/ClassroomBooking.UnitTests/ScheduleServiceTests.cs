@@ -61,4 +61,26 @@ public class ScheduleServiceTests
         Assert.False(result.IsAvailable);
         Assert.Equal(ErrorCodes.ScheduleConflict, result.ErrorCode);
     }
+
+    [Fact]
+    public async Task ReserveSlotAsync_WhenAdjacentToExistingBooking_Succeeds()
+    {
+        using var database = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
+        var service = new ScheduleService(database.Factory, NullLogger<ScheduleService>.Instance);
+        var classroomId = Guid.NewGuid();
+        var firstStart = DateTime.UtcNow;
+        var firstEnd = firstStart.AddHours(1);
+
+        await service.ReserveSlotAsync(
+            new ReserveSlotRequest(Guid.NewGuid(), classroomId, firstStart, firstEnd));
+
+        // Смежный интервал: начало второго == конец первого
+        var secondStart = firstEnd;
+        var secondEnd = firstEnd.AddHours(1);
+        var secondSlot = await service.ReserveSlotAsync(
+            new ReserveSlotRequest(Guid.NewGuid(), classroomId, secondStart, secondEnd));
+
+        Assert.Equal(SlotStatuses.Booked, secondSlot.Status);
+        Assert.Equal(secondStart, secondSlot.StartTime);
+    }
 }
