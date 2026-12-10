@@ -28,6 +28,11 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BuildingKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Capacity")
                         .HasColumnType("INTEGER");
 
@@ -37,6 +42,11 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NameKey")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -57,6 +67,9 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
 
                     b.HasIndex("Type");
 
+                    b.HasIndex("BuildingKey", "NameKey")
+                        .IsUnique();
+
                     b.ToTable("Classrooms", (string)null);
 
                     b.HasData(
@@ -64,9 +77,11 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f"),
                             Building = "Корпус А",
+                            BuildingKey = "Корпус А",
                             Capacity = 30,
                             Equipment = "",
                             Name = "А-101",
+                            NameKey = "А-101",
                             Status = "Available",
                             Type = "Лекционная"
                         },
@@ -74,9 +89,11 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40"),
                             Building = "Корпус А",
+                            BuildingKey = "Корпус А",
                             Capacity = 15,
                             Equipment = "",
                             Name = "А-205",
+                            NameKey = "А-205",
                             Status = "Available",
                             Type = "Семинарная"
                         },
@@ -84,9 +101,11 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41"),
                             Building = "Корпус Б",
+                            BuildingKey = "Корпус Б",
                             Capacity = 20,
                             Equipment = "",
                             Name = "Б-310",
+                            NameKey = "Б-310",
                             Status = "Available",
                             Type = "Компьютерный класс"
                         },
@@ -94,9 +113,11 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42"),
                             Building = "Корпус Б",
+                            BuildingKey = "Корпус Б",
                             Capacity = 25,
                             Equipment = "",
                             Name = "Б-102",
+                            NameKey = "Б-102",
                             Status = "Maintenance",
                             Type = "Лабораторная"
                         });

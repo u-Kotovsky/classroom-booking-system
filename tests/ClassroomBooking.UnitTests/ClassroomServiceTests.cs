@@ -163,5 +163,8 @@ public class ClassroomServiceTests
         {
             return Task.FromResult<IReadOnlyCollection<Guid>>([]);
         }
+
+        public Task<bool> HasActiveSlotsAsync(Guid classroomId, DateTime moment, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
     }
 }

@@ -134,13 +134,16 @@ public class BookingRulesIntegrationTests
         using var context = new IntegrationTestContext();
         var start = DateTime.UtcNow.AddHours(3);
         var end = start.AddHours(1);
+        var first = await context.Bookings.CreateBookingAsync(
+            new CreateBookingRequest(StudentId, RoomId, start, end, "Первое занятие"));
+        var second = await context.Bookings.CreateBookingAsync(
+            new CreateBookingRequest(StudentId, RoomId, start, end, "Второе занятие"));
 
-        var attempts = Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+        var attempts = new[] { first.Id, second.Id }.Select(id => Task.Run(async () =>
         {
             try
             {
-                await context.Schedule.ReserveSlotAsync(
-                    new ReserveSlotRequest(Guid.NewGuid(), RoomId, start, end));
+                await context.Schedule.ReserveSlotAsync(new ReserveSlotRequest(id, RoomId, start, end));
                 return true;
             }
             catch (ContractOperationException)
@@ -150,7 +153,6 @@ public class BookingRulesIntegrationTests
         })).ToArray();
 
         var results = await Task.WhenAll(attempts);
-
         Assert.Equal(1, results.Count(success => success));
     }
 

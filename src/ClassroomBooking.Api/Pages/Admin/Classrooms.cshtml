@@ -26,7 +26,7 @@
                 <form method="post" asp-page-handler="Status" class="inline">
                     <input type="hidden" name="classroomId" value="@room.Id" />
                     <select name="status">
-                        @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Reserved, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
+                        @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
                         {
                             <option value="@status" selected="@(room.Status == status ? "selected" : null)">@status</option>
                         }

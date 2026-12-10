@@ -190,4 +190,20 @@ public class ApiHttpTests
             UserRoles.Student, StudentId, new BlockSlotRequest(RoomId, start, start.AddHours(1)));
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task CreateClassroom_WhenDuplicate_ReturnsConflict()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/classrooms")
+        {
+            Content = JsonContent.Create(new CreateClassroomRequest("А-101", "Корпус А", 10, "Лекционная"))
+        };
+        request.Headers.Add(TestAuthHandler.RoleHeader, UserRoles.Admin);
+        request.Headers.Add(TestAuthHandler.UserIdHeader, AdminId.ToString());
+        var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(ErrorCodes.ClassroomAlreadyExists, await response.Content.ReadAsStringAsync());
+    }
 }

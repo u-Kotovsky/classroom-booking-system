@@ -12,7 +12,7 @@
         <label>Состояние
             <select name="Status">
                 <option value="">все</option>
-                @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Reserved, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
+                @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
                 {
                     <option value="@status" selected="@(Model.Status == status ? "selected" : null)">@status</option>
                 }

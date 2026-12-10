@@ -1,6 +1,7 @@
 using System.Data;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -117,13 +118,17 @@ public sealed class ClassroomService : IClassroomService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Validate(request.Name, request.Building, request.Capacity, request.Type, request.Equipment);
+        var name = ClassroomNameNormalizer.Normalize(request.Name);
+        var building = ClassroomNameNormalizer.Normalize(request.Building);
+        Validate(name, building, request.Capacity, request.Type, request.Equipment);
 
         var entity = new ClassroomEntity
         {
             Id = Guid.NewGuid(),
-            Name = request.Name.Trim(),
-            Building = request.Building.Trim(),
+            Name = name,
+            NameKey = ClassroomNameNormalizer.ToKey(name),
+            Building = building,
+            BuildingKey = ClassroomNameNormalizer.ToKey(building),
             Capacity = request.Capacity,
             Type = request.Type.Trim(),
             Status = ClassroomStatuses.Available,
@@ -132,7 +137,14 @@ public sealed class ClassroomService : IClassroomService
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         context.Classrooms.Add(entity);
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            throw new ContractOperationException(ErrorCodes.ClassroomAlreadyExists);
+        }
 
         _logger.LogInformation(
             "Classroom created: {Operation} {Result} ClassroomId={ClassroomId} Name={Name} Capacity={Capacity}",
@@ -141,24 +153,39 @@ public sealed class ClassroomService : IClassroomService
         return entity.ToDto();
     }
 
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite &&
+        sqlite.SqliteExtendedErrorCode is 1555 or 2067;
+
     public async Task<ClassroomDto> UpdateClassroomAsync(
         Guid classroomId,
         UpdateClassroomRequest request,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Validate(request.Name, request.Building, request.Capacity, request.Type, request.Equipment);
+        var name = ClassroomNameNormalizer.Normalize(request.Name);
+        var building = ClassroomNameNormalizer.Normalize(request.Building);
+        Validate(name, building, request.Capacity, request.Type, request.Equipment);
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var entity = await FindRequiredAsync(context, classroomId, "UpdateClassroom", cancellationToken);
 
-        entity.Name = request.Name.Trim();
-        entity.Building = request.Building.Trim();
+        entity.Name = name;
+        entity.NameKey = ClassroomNameNormalizer.ToKey(name);
+        entity.Building = building;
+        entity.BuildingKey = ClassroomNameNormalizer.ToKey(building);
         entity.Capacity = request.Capacity;
         entity.Type = request.Type.Trim();
         entity.Equipment = request.Equipment?.Trim() ?? string.Empty;
 
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            throw new ContractOperationException(ErrorCodes.ClassroomAlreadyExists);
+        }
 
         _logger.LogInformation(
             "Classroom updated: {Operation} {Result} ClassroomId={ClassroomId}",
@@ -173,16 +200,11 @@ public sealed class ClassroomService : IClassroomService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
         if (!ClassroomStatuses.IsValid(status))
         {
             _logger.LogWarning(
                 "Classroom status rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
-                "SetClassroomStatus",
-                "Rejected",
-                classroomId,
-                ErrorCodes.InvalidClassroomStatus);
-
+                "SetClassroomStatus", "Rejected", classroomId, ErrorCodes.InvalidClassroomStatus);
             throw new ContractOperationException(ErrorCodes.InvalidClassroomStatus);
         }
 
@@ -200,25 +222,13 @@ public sealed class ClassroomService : IClassroomService
                 $"UPDATE Classrooms SET Status = Status WHERE Id = {classroomId};",
                 cancellationToken);
 
-            if (status is ClassroomStatuses.Maintenance or ClassroomStatuses.Unavailable)
+            if (status is ClassroomStatuses.Maintenance or ClassroomStatuses.Unavailable &&
+                await _scheduleQueryService.HasActiveSlotsAsync(classroomId, DateTime.UtcNow, cancellationToken))
             {
-                var occupiedSlots = await _scheduleQueryService.GetClassroomSlotsAsync(
-                    classroomId,
-                    null,
-                    null,
-                    cancellationToken);
-
-                if (occupiedSlots.Count > 0)
-                {
-                    _logger.LogWarning(
-                        "Classroom status rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
-                        "SetClassroomStatus",
-                        "Rejected",
-                        classroomId,
-                        ErrorCodes.ClassroomUnavailable);
-
-                    throw new ContractOperationException(ErrorCodes.ClassroomUnavailable);
-                }
+                _logger.LogWarning(
+                    "Classroom status rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
+                    "SetClassroomStatus", "Rejected", classroomId, ErrorCodes.ClassroomUnavailable);
+                throw new ContractOperationException(ErrorCodes.ClassroomUnavailable);
             }
 
             var entity = await FindRequiredAsync(context, classroomId, "SetClassroomStatus", cancellationToken);

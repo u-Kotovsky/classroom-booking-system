@@ -106,6 +106,16 @@ public sealed class ScheduleService :
         var from = ContractTime.ToUtc(rangeStart);
         var to = ContractTime.ToUtc(rangeEnd);
 
+        if (from.HasValue != to.HasValue)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+        if (from is DateTime rangeFrom && to is DateTime rangeTo &&
+            !ContractTime.IsValidInterval(rangeFrom, rangeTo))
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
+        }
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var slots = await context.Slots
             .AsNoTracking()
@@ -119,6 +129,21 @@ public sealed class ScheduleService :
             "Schedule read: {Operation} {Result} ClassroomId={ClassroomId} SlotCount={SlotCount}",
             "GetClassroomSlots", "Success", classroomId, slots.Count);
         return slots.Select(slot => slot.ToDto()).ToList();
+    }
+
+    public async Task<bool> HasActiveSlotsAsync(
+    Guid classroomId,
+    DateTime moment,
+    CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var now = ContractTime.ToUtc(moment);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.Slots.AnyAsync(slot =>
+            slot.ClassroomId == classroomId &&
+            slot.Status != SlotStatuses.Free &&
+            slot.EndTime > now,
+            cancellationToken);
     }
 
     public Task<ScheduleSlotDto> ReserveSlotAsync(

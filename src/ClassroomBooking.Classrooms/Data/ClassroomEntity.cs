@@ -7,8 +7,10 @@ public sealed class ClassroomEntity
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+    public string NameKey { get; set; } = string.Empty;
 
     public string Building { get; set; } = string.Empty;
+    public string BuildingKey { get; set; } = string.Empty;
 
     public int Capacity { get; set; }
 

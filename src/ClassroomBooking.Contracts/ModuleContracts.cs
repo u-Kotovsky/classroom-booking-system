@@ -54,6 +54,11 @@ public interface IScheduleQueryService
         DateTime startTime,
         DateTime endTime,
         CancellationToken cancellationToken = default);
+
+    Task<bool> HasActiveSlotsAsync(
+        Guid classroomId,
+        DateTime moment,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IAuthService

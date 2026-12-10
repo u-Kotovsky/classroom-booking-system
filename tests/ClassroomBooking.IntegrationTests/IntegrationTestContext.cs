@@ -1,7 +1,9 @@
+using System.Globalization;
 using ClassroomBooking.Bookings;
 using ClassroomBooking.Bookings.Data;
 using ClassroomBooking.Classrooms;
 using ClassroomBooking.Classrooms.Data;
+using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule;
 using ClassroomBooking.Schedule.Data;
 using ClassroomBooking.Users;
@@ -16,6 +18,8 @@ internal sealed class IntegrationTestContext : IDisposable
 {
     private readonly string _databasePath;
     private readonly IDbContextFactory<BookingsDbContext> _bookingsFactory;
+    public static string DbTime(DateTime value) =>
+    $"'{ContractTime.ToUtc(value).ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture)}'";
 
     public IntegrationTestContext()
     {

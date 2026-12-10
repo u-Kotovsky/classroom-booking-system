@@ -148,12 +148,13 @@ dotnet test
 
 - `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 7;
 - `UserServiceTests` — 10; `ContractTimeTests` — 3.
+- `DomainLimitsIntegrationTests` - 8
 
 Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 56):
 
 - `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
 - `BookingConsistencyIntegrationTests` — 12; `BookingConcurrencyIntegrationTests` — 5;
-- `ApiHttpTests` — 12; `CookieAuthHttpTests` — 3;
+- `ApiHttpTests` — 13; `CookieAuthHttpTests` — 3;
 - `ClassroomSearchIntegrationTests` — 4; `ScheduleBlockIntegrationTests` — 4.
 
 Итог: 79 автоматических тестов.

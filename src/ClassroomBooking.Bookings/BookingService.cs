@@ -53,6 +53,19 @@ public sealed class BookingService : IBookingService
             throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
         }
 
+        var now = DateTime.UtcNow;
+        if (BookingRules.IsExpired(request.EndTime, now))
+        {
+            LogCreateRejection(request, ErrorCodes.BookingExpired);
+            throw new ContractOperationException(ErrorCodes.BookingExpired);
+        }
+        if (request.EndTime - request.StartTime > BookingRules.MaxDuration ||
+            request.StartTime > now.Add(BookingRules.MaxAdvance))
+        {
+            LogCreateRejection(request, ErrorCodes.InvalidRequest);
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+
         ValidateRequest(request);
 
         var user = await _userService.GetUserAsync(request.UserId, cancellationToken);
@@ -143,6 +156,19 @@ public sealed class BookingService : IBookingService
             {
                 LogBookingRejection("ApproveBooking", entity.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
                 throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+            }
+
+            if (BookingRules.IsExpired(entity.EndTime, DateTime.UtcNow))
+            {
+                await UpdateStatusConditionalAsync(
+                    context, entity.Id,
+                    BookingStatuses.Pending, BookingStatuses.Cancelled,
+                    entity.Version, CancellationToken.None);
+                await transaction.CommitAsync(CancellationToken.None);
+                _logger.LogWarning(
+                    "Booking expired: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ErrorCode={ErrorCode}",
+                    "ApproveBooking", "Cancelled", entity.Id, request.AdminId, ErrorCodes.BookingExpired);
+                throw new ContractOperationException(ErrorCodes.BookingExpired);
             }
 
             var classroom = await _classroomService.GetClassroomAsync(entity.ClassroomId, CancellationToken.None);
@@ -553,13 +579,10 @@ public sealed class BookingService : IBookingService
 
     private static void ValidateRequest(CreateBookingRequest request)
     {
-        // Допуск 5 минут: заявка «с текущего момента» не считается прошедшей.
-        var earliestStart = DateTime.UtcNow.AddMinutes(-5);
         if (request.UserId == Guid.Empty ||
             request.ClassroomId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.Purpose) ||
-            request.Purpose.Trim().Length > 256 ||
-            request.StartTime < earliestStart)
+            request.Purpose.Trim().Length > 256)
         {
             throw new ContractOperationException(ErrorCodes.InvalidRequest);
         }

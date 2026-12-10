@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace ClassroomBooking.Schedule.Data.Migrations
 {
     [DbContext(typeof(ScheduleDbContext))]
-    [Migration("20261210082321_MakeSlotBookingIdNullable")]
+    [Migration("20261210101711_MakeSlotBookingIdNullable")]
     partial class MakeSlotBookingIdNullable
     {
         /// <inheritdoc />

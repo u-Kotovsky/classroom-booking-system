@@ -11,12 +11,11 @@ public static class BookingStatuses
 public static class ClassroomStatuses
 {
     public const string Available = "Available";
-    public const string Reserved = "Reserved";
     public const string Maintenance = "Maintenance";
     public const string Unavailable = "Unavailable";
 
     public static bool IsValid(string status) =>
-        status is Available or Reserved or Maintenance or Unavailable;
+        status is Available or Maintenance or Unavailable;
 }
 
 public static class SlotStatuses
@@ -43,12 +42,14 @@ public static class ErrorCodes
     public const string SlotAlreadyReserved = "SLOT_ALREADY_RESERVED";
     public const string SlotNotReserved = "SLOT_NOT_RESERVED";
     public const string BookingNotFound = "BOOKING_NOT_FOUND";
+    public const string BookingExpired = "BOOKING_EXPIRED";
+    public const string InvalidBookingStatus = "INVALID_BOOKING_STATUS";
     public const string ClassroomNotFound = "CLASSROOM_NOT_FOUND";
     public const string ClassroomUnavailable = "CLASSROOM_UNAVAILABLE";
-    public const string InvalidBookingStatus = "INVALID_BOOKING_STATUS";
+    public const string ClassroomAlreadyExists = "CLASSROOM_ALREADY_EXISTS";
+    public const string InvalidClassroomStatus = "INVALID_CLASSROOM_STATUS";
     public const string Forbidden = "FORBIDDEN";
     public const string UserNotFound = "USER_NOT_FOUND";
-    public const string InvalidClassroomStatus = "INVALID_CLASSROOM_STATUS";
     public const string InvalidUserRole = "INVALID_USER_ROLE";
     public const string InvalidRequest = "INVALID_REQUEST";
     public const string InternalError = "INTERNAL_ERROR";
