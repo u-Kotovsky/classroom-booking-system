@@ -100,6 +100,7 @@ builder.Services.AddSingleton<IScheduleConflictService>(sp => sp.GetRequiredServ
 builder.Services.AddSingleton<IScheduleReservationService>(sp => sp.GetRequiredService<ScheduleService>());
 builder.Services.AddSingleton<IScheduleReleaseService>(sp => sp.GetRequiredService<ScheduleService>());
 builder.Services.AddSingleton<IScheduleQueryService>(sp => sp.GetRequiredService<ScheduleService>());
+builder.Services.AddSingleton<IScheduleBlockService>(sp => sp.GetRequiredService<ScheduleService>());
 
 builder.Services.AddSingleton<IClassroomService, ClassroomService>();
 builder.Services.AddSingleton<IPasswordHasher<UserEntity>, PasswordHasher<UserEntity>>();
@@ -107,6 +108,7 @@ builder.Services.AddSingleton<UserService>();
 builder.Services.AddSingleton<IUserService>(sp => sp.GetRequiredService<UserService>());
 builder.Services.AddSingleton<IAuthService>(sp => sp.GetRequiredService<UserService>());
 builder.Services.AddSingleton<IBookingService, BookingService>();
+
 
 
 var app = builder.Build();

@@ -29,6 +29,7 @@ public sealed class ClassroomService : IClassroomService
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
         var query = context.Classrooms.AsNoTracking();
 
         if (filter is not null)
@@ -51,6 +52,41 @@ public sealed class ClassroomService : IClassroomService
             if (!string.IsNullOrWhiteSpace(filter.Status))
             {
                 query = query.Where(item => item.Status == filter.Status);
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Equipment))
+            {
+                var equipment = filter.Equipment.Trim();
+                query = query.Where(item =>
+                    EF.Functions.Like(item.Equipment, $"%{equipment}%"));
+            }
+
+            var startTime = ContractTime.ToUtc(filter.StartTime);
+            var endTime = ContractTime.ToUtc(filter.EndTime);
+
+            if (startTime.HasValue != endTime.HasValue)
+            {
+                throw new ContractOperationException(ErrorCodes.InvalidRequest);
+            }
+
+            if (startTime.HasValue && endTime.HasValue)
+            {
+                if (!ContractTime.IsValidInterval(startTime.Value, endTime.Value))
+                {
+                    throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
+                }
+
+                query = query.Where(item => item.Status == ClassroomStatuses.Available);
+
+                var busyClassroomIds = await _scheduleQueryService.GetBusyClassroomIdsAsync(
+                    startTime.Value,
+                    endTime.Value,
+                    cancellationToken);
+
+                if (busyClassroomIds.Count > 0)
+                {
+                    query = query.Where(item => !busyClassroomIds.Contains(item.Id));
+                }
             }
         }
 
@@ -81,7 +117,7 @@ public sealed class ClassroomService : IClassroomService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Validate(request.Name, request.Building, request.Capacity, request.Type);
+        Validate(request.Name, request.Building, request.Capacity, request.Type, request.Equipment);
 
         var entity = new ClassroomEntity
         {
@@ -90,7 +126,8 @@ public sealed class ClassroomService : IClassroomService
             Building = request.Building.Trim(),
             Capacity = request.Capacity,
             Type = request.Type.Trim(),
-            Status = ClassroomStatuses.Available
+            Status = ClassroomStatuses.Available,
+            Equipment = request.Equipment?.Trim() ?? string.Empty
         };
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
@@ -110,7 +147,7 @@ public sealed class ClassroomService : IClassroomService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Validate(request.Name, request.Building, request.Capacity, request.Type);
+        Validate(request.Name, request.Building, request.Capacity, request.Type, request.Equipment);
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var entity = await FindRequiredAsync(context, classroomId, "UpdateClassroom", cancellationToken);
@@ -119,6 +156,7 @@ public sealed class ClassroomService : IClassroomService
         entity.Building = request.Building.Trim();
         entity.Capacity = request.Capacity;
         entity.Type = request.Type.Trim();
+        entity.Equipment = request.Equipment?.Trim() ?? string.Empty;
 
         await context.SaveChangesAsync(cancellationToken);
 
@@ -241,12 +279,18 @@ public sealed class ClassroomService : IClassroomService
         throw new ContractOperationException(ErrorCodes.ClassroomNotFound);
     }
 
-    private static void Validate(string name, string building, int capacity, string type)
+    private static void Validate(
+        string name,
+        string building,
+        int capacity,
+        string type,
+        string? equipment)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 64 ||
             string.IsNullOrWhiteSpace(building) || building.Trim().Length > 64 ||
             string.IsNullOrWhiteSpace(type) || type.Trim().Length > 64 ||
-            capacity <= 0)
+            capacity <= 0 ||
+            (equipment is not null && equipment.Trim().Length > 512))
         {
             throw new ContractOperationException(ErrorCodes.InvalidRequest);
         }

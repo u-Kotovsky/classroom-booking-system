@@ -155,5 +155,13 @@ public class ClassroomServiceTests
         {
             return Task.FromResult<IReadOnlyList<ScheduleSlotDto>>([]);
         }
+
+        public Task<IReadOnlyCollection<Guid>> GetBusyClassroomIdsAsync(
+            DateTime startTime,
+            DateTime endTime,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyCollection<Guid>>([]);
+        }
     }
 }

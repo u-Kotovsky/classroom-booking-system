@@ -22,6 +22,7 @@ public sealed class ClassroomsDbContext : DbContext
         classroom.Property(item => item.Building).HasMaxLength(64).IsRequired();
         classroom.Property(item => item.Type).HasMaxLength(64).IsRequired();
         classroom.Property(item => item.Status).HasMaxLength(32).IsRequired();
+        classroom.Property(item => item.Equipment).HasMaxLength(512).IsRequired();
         classroom.HasIndex(item => item.Building);
         classroom.HasIndex(item => item.Type);
 

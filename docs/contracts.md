@@ -73,6 +73,20 @@
 | `Rejected` | `-` | терминальный |
 | `Cancelled` | `-` | терминальный |
 
+### 2.6 Правила использования состояний слотов
+
+| Состояние | Назначение |
+|---|---|
+| `Free` | Интервал свободен. Слот может оставаться после освобождения заявки и не учитывается как занятый. |
+| `Pending` | Интервал ожидает подтверждения. В текущей версии не создаётся при создании заявки, но при развитии может учитываться как занятый. |
+| `Booked` | Подтверждённое бронирование. Учитывается при поиске свободных аудиторий и блокирует интервал. |
+| `Blocked` | Административная блокировка интервала. Учитывается при проверке доступности и запрещает бронирование. |
+
+Поиск свободных аудиторий учитывает слоты Booked, Blocked и будущие Pending;
+аудитория со статусом, отличным от Available, исключается из поиска свободных помещений;
+разблокирование удаляет запись Blocked-слота;
+блокировка не может пересекаться с занятым интервалом.
+
 ---
 
 ## 3. Основные DTO
@@ -84,8 +98,12 @@ public record ClassroomDto(
     string Building,
     int Capacity,
     string Type,
-    string Status);
+    string Status,
+    string Equipment);
 ```
+
+`Equipment` — перечень оборудования свободным текстом (через запятую), до 512 символов;
+пустое значение означает, что сведения об оборудовании не заданы.
 
 ```csharp
 public record CreateBookingRequest(
@@ -180,15 +198,30 @@ public record ClassroomFilter(
     string? Building = null,
     string? Type = null,
     int? MinCapacity = null,
-    string? Status = null);
+    string? Status = null,
+    string? Equipment = null,
+    DateTime? StartTime = null,
+    DateTime? EndTime = null);
 ```
+
+Правила применения фильтра:
+
+1. `Building`, `Type`, `Status` — точное совпадение; `MinCapacity` — `Capacity >= значение`.
+2. `Equipment` — поиск подстроки (`LIKE '%значение%'`).
+   Регистронезависимость `LIKE` в SQLite действует только для ASCII-символов.
+3. `StartTime` и `EndTime` задаются только совместно; передача одного поля — `INVALID_REQUEST`.
+4. Если интервал задан и некорректен — `INVALID_TIME_INTERVAL`.
+5. При заданном интервале возвращаются только аудитории в состоянии `Available`,
+   у которых нет слотов `Booked`, `Blocked` или `Pending`, пересекающихся с интервалом.
+6. Все фильтры применяются совместно (логическое «И»).
 
 ```csharp
 public record CreateClassroomRequest(
     string Name,
     string Building,
     int Capacity,
-    string Type);
+    string Type,
+    string? Equipment = null);
 ```
 
 ```csharp
@@ -196,8 +229,11 @@ public record UpdateClassroomRequest(
     string Name,
     string Building,
     int Capacity,
-    string Type);
+    string Type,
+    string? Equipment = null);
 ```
+
+`Equipment = null` при изменении аудитории означает очистку сведений об оборудовании.
 
 ```csharp
 public record UpdateClassroomStatusRequest(string Status);
@@ -211,6 +247,20 @@ public record CreateUserRequest(
     string Password);
 ```
 
+```csharp
+public record BlockSlotRequest(
+    Guid ClassroomId,
+    DateTime StartTime,
+    DateTime EndTime);
+```
+
+```csharp
+public record UnblockSlotRequest(Guid SlotId);
+```
+
+`ClassroomId` в `BlockSlotRequest` берётся из маршрута HTTP-запроса;
+значение в теле запроса игнорируется.
+
 ---
 
 ## 5. HTTP API
@@ -219,12 +269,14 @@ public record CreateUserRequest(
 
 | Метод | Адрес | Назначение |
 |---|---|---|
-| `GET` | `/api/classrooms` | Получение каталога аудиторий с фильтрами |
+| `GET` | `/api/classrooms` | Каталог аудиторий с фильтрами |
 | `GET` | `/api/classrooms/{id}` | Получение информации об аудитории |
-| `GET` | `/api/classrooms/{id}/schedule` | Получение расписания аудитории |
+| `GET` | `/api/classrooms/{id}/schedule` | Расписание занятости аудитории |
 | `POST` | `/api/classrooms` | Добавление аудитории |
-| `PUT` | `/api/classrooms/{id}` | Изменение аудитории |
+| `PUT` | `/api/classrooms/{id}` | Изменение аудитории, включая оборудование |
 | `PATCH` | `/api/classrooms/{id}/status` | Изменение состояния аудитории |
+| `POST` | `/api/classrooms/{id}/block` | Блокировка интервала администратором |
+| `POST` | `/api/classrooms/{id}/unblock` | Снятие блокировки интервала |
 | `GET` | `/api/users` | Получение списка пользователей |
 | `GET` | `/api/users/{id}` | Получение данных пользователя |
 | `POST` | `/api/users` | Создание пользователя |
@@ -236,6 +288,27 @@ public record CreateUserRequest(
 | `POST` | `/api/bookings/{id}/reject` | Отклонение заявки |
 | `POST` | `/api/bookings/{id}/cancel` | Отмена бронирования |
 | `GET` | `/openapi/v1.json` | Документ OpenAPI, публикуется только в Development |
+
+Параметры запроса `GET /api/classrooms`:
+
+| Параметр | Тип | Назначение |
+|---|---|---|
+| `building` | строка | Здание (точное совпадение) |
+| `type` | строка | Тип аудитории |
+| `minCapacity` | целое | Минимальная вместимость |
+| `status` | строка | Состояние аудитории |
+| `equipment` | строка | Подстрока в перечне оборудования |
+| `from` | дата-время | Начало интервала поиска свободных аудиторий |
+| `to` | дата-время | Конец интервала; передаётся только вместе с `from` |
+
+Пример поиска свободной аудитории с проектором:
+
+```text
+GET /api/classrooms?from=2026-12-11T09:00:00Z&to=2026-12-11T10:30:00Z&equipment=HDMI
+```
+
+Параметры `from` и `to` у `GET /api/classrooms/{id}/schedule` ограничивают выдачу расписания
+и не влияют на состояние аудитории.
 
 ---
 
@@ -253,6 +326,9 @@ public record CreateUserRequest(
 | Управление аудиториями | Роль `Admin` |
 | Управление пользователями | Роль `Admin` |
 | Смена своего пароля | Аутентифицирован |
+| Поиск свободных аудиторий на интервал | Анонимно |
+| Блокировка интервала аудитории | Роль `Admin` |
+| Снятие блокировки интервала | Роль `Admin` |
 
 Для запросов `/api/*` вместо перенаправления на страницу входа возвращаются:
 
@@ -715,6 +791,25 @@ public interface IScheduleQueryService
         DateTime? rangeStart = null,
         DateTime? rangeEnd = null,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyCollection<Guid>> GetBusyClassroomIdsAsync(
+        DateTime startTime,
+        DateTime endTime,
+        CancellationToken cancellationToken = default);
+}
+```
+
+```csharp
+public interface IScheduleBlockService
+{
+    Task<ScheduleSlotDto> BlockSlotAsync(
+        BlockSlotRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task UnblockSlotAsync(
+        Guid classroomId,
+        Guid slotId,
+        CancellationToken cancellationToken = default);
 }
 ```
 
@@ -1018,3 +1113,117 @@ Bootstrap__AdminPassword
 | Проверка доступности аудитории | `ScheduleConflictContract v1` |
 | Резервирование временного слота | `ScheduleReservationContract v1` |
 | Освобождение временного слота | `ScheduleReleaseContract v1` |
+| Блокирование временного интервала | `ScheduleBlockContract v1` |
+
+---
+
+## 17. Протокол блокирования временного интервала
+
+### 17.1. Инициатор и получатель
+
+**Инициатор:** `ApiHost` (действие администратора).
+**Получатель:** `ScheduleModule`.
+
+### 17.2. Назначение
+
+Администратор запрещает бронирование аудитории на интервал (ремонт, мероприятие),
+не переводя аудиторию в состояние `Maintenance` целиком.
+
+### 17.3. Механизм вызова
+
+Асинхронный вызов через интерфейс `IScheduleBlockService`, внедряемый через DI.
+
+### 17.4. Точка входа
+
+```csharp
+Task<ScheduleSlotDto> BlockSlotAsync(
+    BlockSlotRequest request,
+    CancellationToken cancellationToken = default);
+
+Task UnblockSlotAsync(
+    Guid classroomId,
+    Guid slotId,
+    CancellationToken cancellationToken = default);
+```
+
+### 17.5. Формат запроса
+
+```json
+{
+  "classroomId": "a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f",
+  "startTime": "2026-12-11T09:00:00Z",
+  "endTime": "2026-12-11T10:30:00Z"
+}
+```
+
+Снятие блокировки: `POST /api/classrooms/{id}/unblock`, тело `{ "slotId": "..." }`.
+
+### 17.6. Успешный ответ
+
+```json
+{
+  "id": "d290f1ee-6c54-4b01-90e6-d701748f0851",
+  "classroomId": "a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f",
+  "startTime": "2026-12-11T09:00:00Z",
+  "endTime": "2026-12-11T10:30:00Z",
+  "status": "Blocked"
+}
+```
+
+Блокировка — `200 OK`; снятие блокировки — `204 No Content`.
+
+### 17.7. Ошибки
+
+| Код | HTTP | Условие |
+|---|---:|---|
+| `INVALID_REQUEST` | 400 | Пустой `ClassroomId` или `SlotId` |
+| `INVALID_TIME_INTERVAL` | 400 | Конец интервала не позже начала |
+| `CLASSROOM_NOT_FOUND` | 404 | Аудитория не существует |
+| `SCHEDULE_CONFLICT` | 409 | Интервал пересекается с занятым слотом |
+| `SLOT_NOT_RESERVED` | 409 | Слот не является блокировкой этой аудитории |
+| `STORAGE_BUSY` | 503 | База данных занята, повторы исчерпаны |
+
+### 17.8. Таймаут
+
+```text
+3 секунды
+```
+
+### 17.9. Повторы
+
+Автономная операция повторяется при `SQLITE_BUSY` / `SQLITE_LOCKED`:
+5 попыток, задержка 50 мс × номер попытки. Повтор при `SCHEDULE_CONFLICT` не выполняется.
+
+### 17.10. Аутентификация
+
+Внутренняя аутентификация между модулями не выполняется.
+Доступ проверяется на уровне API: `[Authorize(Roles = "Admin")]`.
+
+### 17.11. Идемпотентность и правила хранения
+
+1. Блокировка создаёт слот `Blocked` с `BookingId = NULL`.
+2. Уникальный индекс `ScheduleSlots.BookingId` фильтрованный (`BookingId IS NOT NULL`),
+   поэтому блокировок одной аудитории может быть несколько.
+3. Снятие блокировки удаляет запись слота.
+4. Повторное снятие блокировки по тому же `SlotId` считается успешным.
+5. Пересечение занятых интервалов дополнительно запрещено триггерами
+   `trg_ScheduleSlots_NoOverlap_Insert` и `trg_ScheduleSlots_NoOverlap_Update`.
+
+### 17.12. Схема обмена
+
+```mermaid
+sequenceDiagram
+    participant A as ApiHost
+    participant C as ClassroomModule
+    participant S as ScheduleModule
+    A->>C: GetClassroomAsync(id)
+    C-->>A: ClassroomDto
+    A->>S: BlockSlotAsync(request)
+    S->>S: Проверка интервала и пересечений
+    S-->>A: ScheduleSlotDto (Blocked)
+    A->>S: UnblockSlotAsync(classroomId, slotId)
+    S-->>A: успех (204)
+```
+
+Заблокированный интервал исключает аудиторию из поиска свободных
+и приводит к отказу при создании или подтверждении заявки.

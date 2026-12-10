@@ -86,7 +86,7 @@ dotnet run --project src/ClassroomBooking.Api
 | Преподаватель | ivanov@edu.local | Teacher123! |
 | Студент | petrov@edu.local | Student123! |
 
-Время в формах указывается в UTC (`docs/contracts.md` §15.6).
+Время в формах указывается в UTC (`docs/contracts.md` §1, п. 6).
 Для промышленной эксплуатации пароли необходимо сменить и включить HTTPS.
 
 ## Структура репозитория
@@ -119,7 +119,8 @@ classroom-booking-system/
  │       ├── ADR-003-in-memory-storage.md
  │       ├── ADR-004-compensating-operations.md
  │       ├── ADR-005-cookie-authentication.md
- │       └── ADR-006-efcore-sqlite.md
+ │       ├── ADR-006-efcore-sqlite.md
+ │       └── ADR-007-equipment-and-slot-blocking.md
  ├── .gitignore
  ├── .editorconfig
  ├── .gitattributes
@@ -130,7 +131,7 @@ classroom-booking-system/
 ## API
 
 Документ OpenAPI (только в Development): `http://localhost:5286/openapi/v1.json`.
-Полный перечень точек входа и кодов ошибок — `docs/contracts.md` §15.
+Полный перечень точек входа и кодов ошибок — `docs/contracts.md` §5, §12–13.
 
 Начальные данные (создаются при запуске):
 
@@ -144,10 +145,10 @@ classroom-booking-system/
 | Преподаватель | `22222222-2222-4222-8222-222222222222` |
 | Студент | `33333333-3333-4333-8333-333333333333` |
 
-Пример анонимного запроса каталога:
+Пример поиска свободной аудитории на интервал:
 
 ```powershell
-Invoke-RestMethod 'http://localhost:5286/api/classrooms'
+Invoke-RestMethod 'http://localhost:5286/api/classrooms?from=2026-12-11T09:00:00Z&to=2026-12-11T10:30:00Z&equipment=HDMI'
 ```
 
 `POST /api/bookings` требует входа: выполните вход через `/Account/Login`

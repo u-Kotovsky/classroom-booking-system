@@ -1,6 +1,8 @@
+using System.Xml.Linq;
 using ClassroomBooking.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace ClassroomBooking.Api.Pages.Admin;
@@ -21,12 +23,14 @@ public class ClassroomsModel : PageModel
     [BindProperty] public string Building { get; set; } = string.Empty;
     [BindProperty] public int Capacity { get; set; }
     [BindProperty] public string Type { get; set; } = string.Empty;
+    [BindProperty] public string? Equipment { get; set; }
 
     [BindProperty] public Guid EditId { get; set; }
     [BindProperty] public string EditName { get; set; } = string.Empty;
     [BindProperty] public string EditBuilding { get; set; } = string.Empty;
     [BindProperty] public int EditCapacity { get; set; }
     [BindProperty] public string EditType { get; set; } = string.Empty;
+    [BindProperty] public string? EditEquipment { get; set; }
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
@@ -38,7 +42,7 @@ public class ClassroomsModel : PageModel
         try
         {
             await _classroomService.CreateClassroomAsync(
-                new CreateClassroomRequest(Name, Building, Capacity, Type), cancellationToken);
+                new CreateClassroomRequest(Name, Building, Capacity, Type, Equipment), cancellationToken);
             TempData["SuccessMessage"] = "Аудитория добавлена.";
         }
         catch (ContractOperationException exception)
@@ -68,7 +72,7 @@ public class ClassroomsModel : PageModel
         {
             await _classroomService.UpdateClassroomAsync(
                 EditId,
-                new UpdateClassroomRequest(EditName, EditBuilding, EditCapacity, EditType),
+                new UpdateClassroomRequest(EditName, EditBuilding, EditCapacity, EditType, EditEquipment),
                 cancellationToken);
             TempData["SuccessMessage"] = "Аудитория изменена.";
         }

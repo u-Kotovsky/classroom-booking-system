@@ -12,7 +12,8 @@ public sealed class ScheduleService :
     IScheduleConflictService,
     IScheduleReservationService,
     IScheduleReleaseService,
-    IScheduleQueryService
+    IScheduleQueryService,
+    IScheduleBlockService
 {
     private const int MaxAttempts = 5;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
@@ -56,6 +57,42 @@ public sealed class ScheduleService :
             "Schedule availability checked: {Operation} {Result} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
             "CheckAvailability", "Allowed", request.ClassroomId, start, end);
         return new CheckAvailabilityResult(true, null);
+    }
+
+    public async Task<IReadOnlyCollection<Guid>> GetBusyClassroomIdsAsync(
+        DateTime startTime,
+        DateTime endTime,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var start = ContractTime.ToUtc(startTime);
+        var end = ContractTime.ToUtc(endTime);
+
+        if (!ContractTime.IsValidInterval(start, end))
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var ids = await context.Slots
+            .AsNoTracking()
+            .Where(slot => slot.Status != SlotStatuses.Free)
+            .Where(slot => slot.StartTime < end && start < slot.EndTime)
+            .Select(slot => slot.ClassroomId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Busy classrooms read: {Operation} {Result} StartTime={StartTime} EndTime={EndTime} ClassroomCount={ClassroomCount}",
+            "GetBusyClassroomIds",
+            "Success",
+            start,
+            end,
+            ids.Count);
+
+        return ids;
     }
 
     public async Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(
@@ -119,9 +156,9 @@ public sealed class ScheduleService :
     }
 
     private async Task<ScheduleSlotDto> ReserveCoreAsync(
-    ReserveSlotRequest request,
-    DbTransaction? externalTransaction,
-    CancellationToken cancellationToken)
+        ReserveSlotRequest request,
+        DbTransaction? externalTransaction,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -396,6 +433,166 @@ public sealed class ScheduleService :
         return new ReleaseSlotResult(true, null);
     }
 
+    public Task<ScheduleSlotDto> BlockSlotAsync(
+        BlockSlotRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = request with
+        {
+            StartTime = ContractTime.ToUtc(request.StartTime),
+            EndTime = ContractTime.ToUtc(request.EndTime)
+        };
+
+        return ExecuteWithRetryAsync(
+            () => BlockCoreAsync(normalized, cancellationToken),
+            "BlockSlot",
+            cancellationToken);
+    }
+
+    public async Task UnblockSlotAsync(
+        Guid classroomId,
+        Guid slotId,
+        CancellationToken cancellationToken = default)
+    {
+        await ExecuteWithRetryAsync(
+            async () =>
+            {
+                await UnblockCoreAsync(classroomId, slotId, cancellationToken);
+                return true;
+            },
+            "UnblockSlot",
+            cancellationToken);
+    }
+
+    private async Task<ScheduleSlotDto> BlockCoreAsync(
+    BlockSlotRequest request,
+    CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (request.ClassroomId == Guid.Empty)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+
+        if (!ContractTime.IsValidInterval(request.StartTime, request.EndTime))
+        {
+            LogBlockRejection(request, ErrorCodes.InvalidTimeInterval);
+            throw new ContractOperationException(ErrorCodes.InvalidTimeInterval);
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        if (await HasConflictAsync(
+            context,
+            request.ClassroomId,
+            request.StartTime,
+            request.EndTime,
+            null,
+            cancellationToken))
+        {
+            LogBlockRejection(request, ErrorCodes.ScheduleConflict);
+            throw new ContractOperationException(ErrorCodes.ScheduleConflict);
+        }
+
+        var entity = new ScheduleSlotEntity
+        {
+            Id = Guid.NewGuid(),
+            BookingId = null,
+            ClassroomId = request.ClassroomId,
+            StartTime = request.StartTime,
+            EndTime = request.EndTime,
+            Status = SlotStatuses.Blocked
+        };
+
+        context.Slots.Add(entity);
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            LogBlockRejection(request, ErrorCodes.ScheduleConflict);
+            throw new ContractOperationException(ErrorCodes.ScheduleConflict);
+        }
+
+        _logger.LogInformation(
+            "Schedule block created: {Operation} {Result} ClassroomId={ClassroomId} SlotId={SlotId} StartTime={StartTime} EndTime={EndTime}",
+            "BlockSlot",
+            "Success",
+            request.ClassroomId,
+            entity.Id,
+            request.StartTime,
+            request.EndTime);
+
+        return entity.ToDto();
+    }
+
+    private async Task UnblockCoreAsync(
+    Guid classroomId,
+    Guid slotId,
+    CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (classroomId == Guid.Empty || slotId == Guid.Empty)
+        {
+            throw new ContractOperationException(ErrorCodes.InvalidRequest);
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var slot = await context.Slots
+            .FirstOrDefaultAsync(item => item.Id == slotId, cancellationToken);
+
+        if (slot is null || slot.Status == SlotStatuses.Free)
+        {
+            _logger.LogInformation(
+                "Schedule block already released: {Operation} {Result} ClassroomId={ClassroomId} SlotId={SlotId}",
+                "UnblockSlot",
+                "Success",
+                classroomId,
+                slotId);
+
+            return;
+        }
+
+        if (slot.ClassroomId != classroomId || slot.Status != SlotStatuses.Blocked)
+        {
+            _logger.LogWarning(
+                "Schedule unblock rejected: {Operation} {Result} ClassroomId={ClassroomId} SlotId={SlotId} ErrorCode={ErrorCode}",
+                "UnblockSlot",
+                "Rejected",
+                classroomId,
+                slotId,
+                ErrorCodes.SlotNotReserved);
+
+            throw new ContractOperationException(ErrorCodes.SlotNotReserved);
+        }
+
+        context.Slots.Remove(slot);
+
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Schedule block released: {Operation} {Result} ClassroomId={ClassroomId} SlotId={SlotId}",
+            "UnblockSlot",
+            "Success",
+            classroomId,
+            slotId);
+    }
+
     private static ReserveSlotRequest Normalize(ReserveSlotRequest request) => request with
     {
         StartTime = ContractTime.ToUtc(request.StartTime),
@@ -416,24 +613,6 @@ public sealed class ScheduleService :
                 && slot.StartTime < end
                 && start < slot.EndTime,
             cancellationToken);
-
-    private async Task SaveAndCommitAsync(
-        ScheduleDbContext context,
-        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
-        ReserveSlotRequest request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
-        {
-            LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
-            throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
-        }
-    }
 
     private async Task<T> ExecuteWithRetryAsync<T>(
         Func<Task<T>> operation,
@@ -472,10 +651,6 @@ public sealed class ScheduleService :
         return sqlite is not null && sqlite.SqliteErrorCode is 5 or 6;
     }
 
-    private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite &&
-        sqlite.SqliteExtendedErrorCode is 1555 or 2067;
-
     private void LogReservationSuccess(ReserveSlotRequest request, Guid slotId, string mode)
     {
         _logger.LogInformation(
@@ -502,6 +677,18 @@ public sealed class ScheduleService :
         _logger.LogWarning(
             "Schedule release rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
             "ReleaseSlot", "Rejected", request.BookingId, request.ClassroomId, request.StartTime, request.EndTime, errorCode);
+    }
+
+    private void LogBlockRejection(BlockSlotRequest request, string errorCode)
+    {
+        _logger.LogWarning(
+            "Schedule block rejected: {Operation} {Result} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
+            "BlockSlot",
+            "Rejected",
+            request.ClassroomId,
+            request.StartTime,
+            request.EndTime,
+            errorCode);
     }
 
     private static bool IsConstraintViolation(DbUpdateException exception) =>

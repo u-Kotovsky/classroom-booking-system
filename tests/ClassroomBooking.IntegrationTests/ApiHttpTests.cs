@@ -153,4 +153,41 @@ public class ApiHttpTests
         }
         return client.SendAsync(request);
     }
+
+    [Fact]
+    public async Task BlockAndUnblock_AdminFlow_ControlsAvailability()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var start = DateTime.UtcNow.AddHours(1);
+        var end = start.AddHours(1);
+
+        var blockResponse = await PostWithRoleAsync(client, $"/api/classrooms/{RoomId}/block",
+            UserRoles.Admin, AdminId, new BlockSlotRequest(RoomId, start, end));
+        Assert.Equal(HttpStatusCode.OK, blockResponse.StatusCode);
+        var slot = await blockResponse.Content.ReadFromJsonAsync<ScheduleSlotDto>();
+
+        var search = await client.GetFromJsonAsync<List<ClassroomDto>>(
+            $"/api/classrooms?from={start:O}&to={end:O}");
+        Assert.DoesNotContain(search!, room => room.Id == RoomId);
+
+        var bookingResponse = await client.PostAsJsonAsync("/api/bookings",
+            new CreateBookingRequest(StudentId, RoomId, start, end, "Lesson"));
+        Assert.Equal(HttpStatusCode.Conflict, bookingResponse.StatusCode);
+
+        var unblock = await PostWithRoleAsync(client, $"/api/classrooms/{RoomId}/unblock",
+            UserRoles.Admin, AdminId, new UnblockSlotRequest(slot!.Id));
+        Assert.Equal(HttpStatusCode.NoContent, unblock.StatusCode);
+    }
+
+    [Fact]
+    public async Task BlockSlot_WhenStudent_ReturnsForbidden()
+    {
+        using var factory = new ApiTestFactory();
+        var client = factory.CreateClient();
+        var start = DateTime.UtcNow.AddHours(1);
+        var response = await PostWithRoleAsync(client, $"/api/classrooms/{RoomId}/block",
+            UserRoles.Student, StudentId, new BlockSlotRequest(RoomId, start, start.AddHours(1)));
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
 }

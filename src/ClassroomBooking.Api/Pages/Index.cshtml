@@ -22,7 +22,15 @@
     </fieldset>
 </form>
 <table>
-    <tr><th>Название</th><th>Здание</th><th>Вместимость</th><th>Тип</th><th>Состояние</th><th></th></tr>
+    <tr>
+		<th>Название</th>
+		<th>Здание</th>
+		<th>Вместимость</th>
+		<th>Тип</th>
+		<th>Состояние</th>
+		<th>Оборудование</th>
+		<th></th>
+	</tr>
     @foreach (var room in Model.Classrooms)
     {
         <tr>
@@ -31,6 +39,7 @@
             <td>@room.Capacity</td>
             <td>@room.Type</td>
             <td>@room.Status</td>
+            <td>@room.Equipment</td>
             <td><a asp-page="/Classroom" asp-route-id="@room.Id">Расписание и бронирование</a></td>
         </tr>
     }

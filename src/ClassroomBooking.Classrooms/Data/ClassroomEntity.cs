@@ -16,5 +16,14 @@ public sealed class ClassroomEntity
 
     public string Status { get; set; } = ClassroomStatuses.Available;
 
-    public ClassroomDto ToDto() => new(Id, Name, Building, Capacity, Type, Status);
+    public string Equipment { get; set; } = string.Empty;
+
+    public ClassroomDto ToDto() => new(
+        Id,
+        Name,
+        Building,
+        Capacity,
+        Type,
+        Status,
+        Equipment);
 }

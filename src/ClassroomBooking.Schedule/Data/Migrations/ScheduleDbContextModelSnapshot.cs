@@ -23,7 +23,7 @@ namespace ClassroomBooking.Schedule.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("BookingId")
+                    b.Property<Guid?>("BookingId")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("ClassroomId")
@@ -43,7 +43,8 @@ namespace ClassroomBooking.Schedule.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("BookingId IS NOT NULL");
 
                     b.HasIndex("ClassroomId", "StartTime", "EndTime");
 

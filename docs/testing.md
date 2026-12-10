@@ -145,13 +145,39 @@ dotnet test
 ### 15.5. Проверки этапа разработки приложения
 
 Модульные тесты (`ClassroomBooking.UnitTests`, 23):
+
 - `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 7;
-- `UserServiceTests` — 10 (включая создание с паролем и смену пароля);
-- `ContractTimeTests` — 3.
+- `UserServiceTests` — 10; `ContractTimeTests` — 3.
 
-Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 37):
+Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 56):
+
 - `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
-- `BookingConsistencyIntegrationTests` — 8; `ApiHttpTests` — 10;
-- `CookieAuthHttpTests` — 3 (реальная cookie-схема без подмены).
+- `BookingConsistencyIntegrationTests` — 12; `BookingConcurrencyIntegrationTests` — 5;
+- `ApiHttpTests` — 12; `CookieAuthHttpTests` — 3;
+- `ClassroomSearchIntegrationTests` — 4; `ScheduleBlockIntegrationTests` — 4.
 
-Итог: 60 автоматических тестов, все успешны.
+Итог: 79 автоматических тестов.
+
+### 15.6. Проверки поиска свободных аудиторий и блокировок
+
+Поиск свободных аудиторий:
+
+- `ClassroomSearchIntegrationTests.GetClassrooms_WithTimeRange_ExcludesBookedRoom`
+- `ClassroomSearchIntegrationTests.GetClassrooms_WithTimeRange_ExcludesUnavailableRooms`
+- `ClassroomSearchIntegrationTests.GetClassrooms_EquipmentFilter_CombinesWithTimeRange`
+- `ClassroomSearchIntegrationTests.GetClassrooms_WithHalfOpenRange_ThrowsInvalidRequest`
+
+Блокирование интервалов:
+
+- `ScheduleBlockIntegrationTests.BlockSlot_BlocksSearchAvailabilityAndBooking`
+- `ScheduleBlockIntegrationTests.UnblockSlot_RestoresAvailability_AndIsIdempotent`
+- `ScheduleBlockIntegrationTests.BlockSlot_OverApprovedBooking_ThrowsScheduleConflict`
+- `ScheduleBlockIntegrationTests.ApproveBooking_WhenIntervalBlocked_ThrowsSlotAlreadyReserved`
+
+HTTP-уровень:
+
+- `ApiHttpTests.BlockAndUnblock_AdminFlow_ControlsAvailability`
+- `ApiHttpTests.BlockSlot_WhenStudent_ReturnsForbidden`
+
+Счётчики соответствуют составу тестов в репозитории.
+Фактический вывод `dotnet test` фиксируется в `docs/evidence/`.

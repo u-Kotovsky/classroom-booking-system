@@ -35,6 +35,10 @@ public interface IBookingService
         ApproveBookingRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<BookingDto> RejectBookingAsync(
+        RejectBookingRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<BookingDto> CancelBookingAsync(
         Guid bookingId,
         Guid userId,
@@ -42,17 +46,13 @@ public interface IBookingService
         CancellationToken cancellationToken = default);
 
     Task<BookingDto> GetBookingAsync(
-    Guid bookingId,
-    CancellationToken cancellationToken = default);
+        Guid bookingId,
+        CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<BookingDto>> GetUserBookingsAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<BookingDto>> GetAllBookingsAsync(
-        CancellationToken cancellationToken = default);
-
-    Task<BookingDto> RejectBookingAsync(
-        RejectBookingRequest request,
         CancellationToken cancellationToken = default);
 }

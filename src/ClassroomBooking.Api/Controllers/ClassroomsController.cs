@@ -10,13 +10,56 @@ public sealed class ClassroomsController : ControllerBase
 {
     private readonly IClassroomService _classroomService;
     private readonly IScheduleQueryService _scheduleQueryService;
+    private readonly IScheduleBlockService _blockService;
 
     public ClassroomsController(
         IClassroomService classroomService,
-        IScheduleQueryService scheduleQueryService)
+        IScheduleQueryService scheduleQueryService,
+        IScheduleBlockService blockService)
     {
         _classroomService = classroomService;
         _scheduleQueryService = scheduleQueryService;
+        _blockService = blockService;
+    }
+
+    [Authorize(Roles = UserRoles.Admin)]
+    [HttpPost("{id:guid}/block")]
+    public async Task<ActionResult<ScheduleSlotDto>> Block(
+    Guid id,
+    BlockSlotRequest request,
+    CancellationToken cancellationToken)
+    {
+        var classroom = await _classroomService.GetClassroomAsync(id, cancellationToken);
+
+        if (classroom is null)
+        {
+            throw new ContractOperationException(ErrorCodes.ClassroomNotFound);
+        }
+
+        var slot = await _blockService.BlockSlotAsync(
+            request with { ClassroomId = id },
+            cancellationToken);
+
+        return Ok(slot);
+    }
+
+    [Authorize(Roles = UserRoles.Admin)]
+    [HttpPost("{id:guid}/unblock")]
+    public async Task<IActionResult> Unblock(
+        Guid id,
+        UnblockSlotRequest request,
+        CancellationToken cancellationToken)
+    {
+        var classroom = await _classroomService.GetClassroomAsync(id, cancellationToken);
+
+        if (classroom is null)
+        {
+            throw new ContractOperationException(ErrorCodes.ClassroomNotFound);
+        }
+
+        await _blockService.UnblockSlotAsync(id, request.SlotId, cancellationToken);
+
+        return NoContent();
     }
 
     [AllowAnonymous]
@@ -26,10 +69,22 @@ public sealed class ClassroomsController : ControllerBase
         [FromQuery] string? type,
         [FromQuery] int? minCapacity,
         [FromQuery] string? status,
+        [FromQuery] string? equipment,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
         CancellationToken cancellationToken)
     {
-        var filter = new ClassroomFilter(building, type, minCapacity, status);
+        var filter = new ClassroomFilter(
+            building,
+            type,
+            minCapacity,
+            status,
+            equipment,
+            from,
+            to);
+
         var classrooms = await _classroomService.GetClassroomsAsync(filter, cancellationToken);
+
         return Ok(classrooms);
     }
 

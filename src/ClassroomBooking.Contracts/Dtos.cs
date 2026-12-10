@@ -6,7 +6,8 @@ public record ClassroomDto(
     string Building,
     int Capacity,
     string Type,
-    string Status);
+    string Status,
+    string Equipment);
 
 public record CreateBookingRequest(
     Guid UserId,

@@ -19,7 +19,8 @@ public sealed class ScheduleDbContext : DbContext
         slot.ToTable("ScheduleSlots");
         slot.HasKey(item => item.Id);
         slot.Property(item => item.Status).HasMaxLength(32).IsRequired();
-        slot.HasIndex(item => item.BookingId).IsUnique();
+        slot.Property(item => item.BookingId).IsRequired(false);
+        slot.HasIndex(item => item.BookingId).IsUnique().HasFilter("BookingId IS NOT NULL");
         slot.HasIndex(item => new { item.ClassroomId, item.StartTime, item.EndTime });
     }
 

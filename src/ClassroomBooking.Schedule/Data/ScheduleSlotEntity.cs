@@ -6,7 +6,7 @@ public sealed class ScheduleSlotEntity
 {
     public Guid Id { get; set; }
 
-    public Guid BookingId { get; set; }
+    public Guid? BookingId { get; set; }
 
     public Guid ClassroomId { get; set; }
 
@@ -17,7 +17,9 @@ public sealed class ScheduleSlotEntity
     public string Status { get; set; } = SlotStatuses.Free;
 
     public ScheduleSlotDto ToDto() => new(
-        Id, ClassroomId,
-        ContractTime.AsUtc(StartTime), ContractTime.AsUtc(EndTime),
+        Id,
+        ClassroomId,
+        ContractTime.AsUtc(StartTime),
+        ContractTime.AsUtc(EndTime),
         Status);
 }

@@ -49,6 +49,11 @@ public interface IScheduleQueryService
         DateTime? rangeStart = null,
         DateTime? rangeEnd = null,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyCollection<Guid>> GetBusyClassroomIdsAsync(
+        DateTime startTime,
+        DateTime endTime,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IAuthService
@@ -56,5 +61,17 @@ public interface IAuthService
     Task<UserDto?> AuthenticateAsync(
         string email,
         string password,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IScheduleBlockService
+{
+    Task<ScheduleSlotDto> BlockSlotAsync(
+        BlockSlotRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task UnblockSlotAsync(
+        Guid classroomId,
+        Guid slotId,
         CancellationToken cancellationToken = default);
 }
