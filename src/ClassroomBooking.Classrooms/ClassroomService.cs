@@ -1,3 +1,4 @@
+using System.Data;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -8,13 +9,16 @@ namespace ClassroomBooking.Classrooms;
 public sealed class ClassroomService : IClassroomService
 {
     private readonly IDbContextFactory<ClassroomsDbContext> _contextFactory;
+    private readonly IScheduleQueryService _scheduleQueryService;
     private readonly ILogger<ClassroomService> _logger;
 
     public ClassroomService(
         IDbContextFactory<ClassroomsDbContext> contextFactory,
+        IScheduleQueryService scheduleQueryService,
         ILogger<ClassroomService> logger)
     {
         _contextFactory = contextFactory;
+        _scheduleQueryService = scheduleQueryService;
         _logger = logger;
     }
 
@@ -136,21 +140,85 @@ public sealed class ClassroomService : IClassroomService
         {
             _logger.LogWarning(
                 "Classroom status rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
-                "SetClassroomStatus", "Rejected", classroomId, ErrorCodes.InvalidClassroomStatus);
+                "SetClassroomStatus",
+                "Rejected",
+                classroomId,
+                ErrorCodes.InvalidClassroomStatus);
+
             throw new ContractOperationException(ErrorCodes.InvalidClassroomStatus);
         }
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var entity = await FindRequiredAsync(context, classroomId, "SetClassroomStatus", cancellationToken);
 
-        entity.Status = status;
-        await context.SaveChangesAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout=30000;", cancellationToken);
 
-        _logger.LogInformation(
-            "Classroom status changed: {Operation} {Result} ClassroomId={ClassroomId} Status={Status}",
-            "SetClassroomStatus", "Success", classroomId, status);
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
 
-        return entity.ToDto();
+        try
+        {
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE Classrooms SET Status = Status WHERE Id = {classroomId};",
+                cancellationToken);
+
+            if (status is ClassroomStatuses.Maintenance or ClassroomStatuses.Unavailable)
+            {
+                var occupiedSlots = await _scheduleQueryService.GetClassroomSlotsAsync(
+                    classroomId,
+                    null,
+                    null,
+                    cancellationToken);
+
+                if (occupiedSlots.Count > 0)
+                {
+                    _logger.LogWarning(
+                        "Classroom status rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
+                        "SetClassroomStatus",
+                        "Rejected",
+                        classroomId,
+                        ErrorCodes.ClassroomUnavailable);
+
+                    throw new ContractOperationException(ErrorCodes.ClassroomUnavailable);
+                }
+            }
+
+            var entity = await FindRequiredAsync(context, classroomId, "SetClassroomStatus", cancellationToken);
+
+            entity.Status = status;
+
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            _logger.LogInformation(
+                "Classroom status changed: {Operation} {Result} ClassroomId={ClassroomId} Status={Status}",
+                "SetClassroomStatus",
+                "Success",
+                classroomId,
+                status);
+
+            return entity.ToDto();
+        }
+        catch (ContractOperationException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Classroom status change failed: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
+                "SetClassroomStatus",
+                "Failed",
+                classroomId,
+                ErrorCodes.InternalError);
+
+            throw new ContractOperationException(ErrorCodes.InternalError);
+        }
     }
 
     private async Task<ClassroomEntity> FindRequiredAsync(

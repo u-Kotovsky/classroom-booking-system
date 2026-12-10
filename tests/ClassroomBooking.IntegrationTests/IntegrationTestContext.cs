@@ -60,6 +60,7 @@ internal sealed class IntegrationTestContext : IDisposable
 
         Classrooms = new ClassroomService(
             classroomsFactory,
+            Schedule,
             LoggerFactory.CreateLogger<ClassroomService>());
 
         Users = new UserService(

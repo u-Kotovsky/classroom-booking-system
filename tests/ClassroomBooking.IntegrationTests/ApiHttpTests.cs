@@ -29,8 +29,8 @@ public class ApiHttpTests
         var client = factory.CreateClient();
         var booking = await CreateBookingAsync(client);
         var response = await PostWithRoleAsync(client, $"/api/bookings/{booking.Id}/approve", UserRoles.Admin, AdminId, body: null);
-        var approved = await response.Content.ReadFromJsonAsync<BookingDto>();
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var approved = await response.Content.ReadFromJsonAsync<BookingDto>();
         Assert.NotNull(approved);
         Assert.Equal(BookingStatuses.Approved, approved!.Status);
     }

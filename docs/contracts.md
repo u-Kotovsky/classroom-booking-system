@@ -62,6 +62,17 @@
 | `Teacher` | Преподаватель |
 | `Admin` | Администратор |
 
+### 2.5. Правила переходов состояний заявки
+
+| Из статуса | В статус | Кто может выполнить |
+|---|---|---|
+| `Pending` | `Approved` | `Admin` |
+| `Pending` | `Rejected` | `Admin` |
+| `Pending` | `Cancelled` | владелец заявки или `Admin` |
+| `Approved` | `Cancelled` | только `Admin` |
+| `Rejected` | `-` | терминальный |
+| `Cancelled` | `-` | терминальный |
+
 ---
 
 ## 3. Основные DTO
@@ -315,6 +326,7 @@ Task<CheckAvailabilityResult> CheckAvailabilityAsync(
 | `CLASSROOM_UNAVAILABLE` | Аудитория недоступна |
 | `STORAGE_BUSY` | База данных занята, повторы исчерпаны |
 | `INTERNAL_ERROR` | Системная ошибка |
+| `CONCURRENCY_CONFLICT` | Заявка или связанный объект изменены параллельно |
 
 Пример ошибки:
 
@@ -877,6 +889,7 @@ public sealed class ContractOperationException : Exception
 | `SLOT_ALREADY_RESERVED` | `409` | Слот занят другой заявкой |
 | `SLOT_NOT_RESERVED` | `409` | Слот не принадлежит заявке или не соответствует интервалу |
 | `CLASSROOM_UNAVAILABLE` | `409` | Аудитория недоступна |
+| `CONCURRENCY_CONFLICT` | `409` | Параллельное изменение данных |
 | `STORAGE_BUSY` | `503` | База данных занята, повторы исчерпаны |
 | `INTERNAL_ERROR` | `500` | Системная ошибка, журнал уровня `Error` |
 | неизвестный код | `500` | Системная ошибка, журнал уровня `Error` |

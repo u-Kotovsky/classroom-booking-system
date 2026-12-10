@@ -18,8 +18,14 @@ public sealed class BookingEntity
 
     public string Status { get; set; } = BookingStatuses.Pending;
 
+    public int Version { get; set; }
+
     public BookingDto ToDto() => new(
-        Id, UserId, ClassroomId,
-        ContractTime.AsUtc(StartTime), ContractTime.AsUtc(EndTime),
-        Purpose, Status);
+        Id,
+        UserId,
+        ClassroomId,
+        ContractTime.AsUtc(StartTime),
+        ContractTime.AsUtc(EndTime),
+        Purpose,
+        Status);
 }

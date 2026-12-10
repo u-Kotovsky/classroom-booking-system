@@ -43,7 +43,7 @@ public class ClassroomsModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = exception.ErrorCode;
+            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
         }
         return RedirectToPage();
     }
@@ -57,7 +57,7 @@ public class ClassroomsModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = exception.ErrorCode;
+            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
         }
         return RedirectToPage();
     }
@@ -74,7 +74,7 @@ public class ClassroomsModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = exception.ErrorCode;
+            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
         }
         return RedirectToPage();
     }

@@ -53,4 +53,5 @@ public static class ErrorCodes
     public const string InvalidRequest = "INVALID_REQUEST";
     public const string InternalError = "INTERNAL_ERROR";
     public const string StorageBusy = "STORAGE_BUSY";
+    public const string ConcurrencyConflict = "CONCURRENCY_CONFLICT";
 }

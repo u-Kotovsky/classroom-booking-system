@@ -165,15 +165,30 @@ public sealed class BookingService : IBookingService
                 entity.StartTime,
                 entity.EndTime);
 
+            await LockBookingAsync(context, request.BookingId, CancellationToken.None);
+
+            if (!BookingTransitions.IsAllowed(entity.Status, BookingStatuses.Approved))
+            {
+                LogBookingRejection("ApproveBooking", entity.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
+                throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+            }
+
             await _reservationService.ReserveSlotAsync(
                 reserveRequest,
                 transaction.GetDbTransaction(),
                 CancellationToken.None);
 
-            entity.Status = BookingStatuses.Approved;
+            await UpdateStatusConditionalAsync(
+                context,
+                entity.Id,
+                BookingStatuses.Pending,
+                BookingStatuses.Approved,
+                entity.Version,
+                CancellationToken.None);
 
-            await context.SaveChangesAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
+
+            entity.Status = BookingStatuses.Approved;
 
             _logger.LogInformation(
                 "Booking approved: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
@@ -217,36 +232,81 @@ public sealed class BookingService : IBookingService
 
         await EnsureAdminAsync(request.AdminId, "RejectBooking", cancellationToken);
 
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var entity = await FindRequiredAsync(context, request.BookingId, "RejectBooking", request.AdminId, cancellationToken);
+        await using var connection = await OpenSharedConnectionAsync();
+        await using var context = BookingsDbContext.CreateForConnection(connection);
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            CancellationToken.None);
 
-        if (entity.Status != BookingStatuses.Pending)
+        try
         {
-            LogBookingRejection("RejectBooking", entity.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
-            throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+            await LockBookingAsync(context, request.BookingId, CancellationToken.None);
+
+            var entity = await FindRequiredAsync(
+                context,
+                request.BookingId,
+                "RejectBooking",
+                request.AdminId,
+                CancellationToken.None);
+
+            if (!BookingTransitions.IsAllowed(entity.Status, BookingStatuses.Rejected))
+            {
+                LogBookingRejection("RejectBooking", entity.Id, request.AdminId, ErrorCodes.InvalidBookingStatus);
+                throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+            }
+
+            await UpdateStatusConditionalAsync(
+                context,
+                entity.Id,
+                BookingStatuses.Pending,
+                BookingStatuses.Rejected,
+                entity.Version,
+                CancellationToken.None);
+
+            await transaction.CommitAsync(CancellationToken.None);
+
+            entity.Status = BookingStatuses.Rejected;
+            entity.Version++;
+
+            _logger.LogInformation(
+                "Booking rejected: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
+                "RejectBooking",
+                "Success",
+                entity.Id,
+                request.AdminId,
+                entity.ClassroomId,
+                entity.StartTime,
+                entity.EndTime);
+
+            return entity.ToDto();
         }
+        catch (ContractOperationException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Booking reject failed: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                "RejectBooking",
+                "Failed",
+                request.BookingId,
+                ErrorCodes.InternalError);
 
-        entity.Status = BookingStatuses.Rejected;
-        await context.SaveChangesAsync(cancellationToken);
-
-        _logger.LogInformation(
-            "Booking rejected: {Operation} {Result} BookingId={BookingId} AdminId={AdminId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
-            "RejectBooking",
-            "Success",
-            entity.Id,
-            request.AdminId,
-            entity.ClassroomId,
-            entity.StartTime,
-            entity.EndTime);
-
-        return entity.ToDto();
+            throw new ContractOperationException(ErrorCodes.InternalError);
+        }
     }
 
     public async Task<BookingDto> CancelBookingAsync(
-    Guid bookingId,
-    Guid userId,
-    bool isAdmin,
-    CancellationToken cancellationToken = default)
+        Guid bookingId,
+        Guid userId,
+        bool isAdmin,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -288,6 +348,12 @@ public sealed class BookingService : IBookingService
                 throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
             }
 
+            if (!BookingTransitions.IsAllowed(entity.Status, BookingStatuses.Cancelled))
+            {
+                LogBookingRejection("CancelBooking", bookingId, userId, ErrorCodes.InvalidBookingStatus);
+                throw new ContractOperationException(ErrorCodes.InvalidBookingStatus);
+            }
+
             if (entity.Status == BookingStatuses.Approved)
             {
                 var releaseResult = await _releaseService.ReleaseSlotAsync(
@@ -320,10 +386,17 @@ public sealed class BookingService : IBookingService
                 }
             }
 
-            entity.Status = BookingStatuses.Cancelled;
+            await UpdateStatusConditionalAsync(
+                context,
+                entity.Id,
+                entity.Status,
+                BookingStatuses.Cancelled,
+                entity.Version,
+                CancellationToken.None);
 
-            await context.SaveChangesAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
+
+            entity.Status = BookingStatuses.Cancelled;
 
             _logger.LogInformation(
                 "Booking cancelled: {Operation} {Result} BookingId={BookingId} UserId={UserId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime}",
@@ -502,6 +575,36 @@ public sealed class BookingService : IBookingService
         var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync(CancellationToken.None);
 
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA busy_timeout=30000;";
+        await command.ExecuteNonQueryAsync(CancellationToken.None);
+
         return connection;
+    }
+
+    private static Task LockBookingAsync(
+        BookingsDbContext context,
+        Guid bookingId,
+        CancellationToken cancellationToken) =>
+        context.Database.ExecuteSqlInterpolatedAsync(
+        $"UPDATE Bookings SET Version = Version WHERE Id = {bookingId};",
+        cancellationToken);
+
+    private static async Task UpdateStatusConditionalAsync(
+        BookingsDbContext context,
+        Guid bookingId,
+        string expectedStatus,
+        string newStatus,
+        int expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var rows = await context.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Bookings SET Status = {newStatus}, Version = Version + 1 WHERE Id = {bookingId} AND Status = {expectedStatus} AND Version = {expectedVersion};",
+            cancellationToken);
+
+        if (rows == 0)
+        {
+            throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);
+        }
     }
 }

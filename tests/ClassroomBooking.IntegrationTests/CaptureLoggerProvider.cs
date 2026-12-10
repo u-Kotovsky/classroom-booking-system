@@ -1,11 +1,10 @@
-
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using Microsoft.Extensions.Logging;
-
-namespace ClassroomBooking.IntegrationTests;
 
 internal sealed class CapturingLoggerProvider : ILoggerProvider
 {
-    public List<CapturedLogEntry> Entries { get; } = [];
+    public ConcurrentBag<CapturedLogEntry> Entries { get; } = [];
 
     public ILogger CreateLogger(string categoryName)
     {
@@ -19,22 +18,16 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
 
 internal sealed class CapturingLogger : ILogger
 {
-    private readonly List<CapturedLogEntry> _entries;
+    private readonly ConcurrentBag<CapturedLogEntry> _entries;
 
-    public CapturingLogger(List<CapturedLogEntry> entries)
+    public CapturingLogger(ConcurrentBag<CapturedLogEntry> entries)
     {
         _entries = entries;
     }
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull
-    {
-        return null;
-    }
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-    public bool IsEnabled(LogLevel logLevel)
-    {
-        return true;
-    }
+    public bool IsEnabled(LogLevel logLevel) => true;
 
     public void Log<TState>(
         LogLevel logLevel,

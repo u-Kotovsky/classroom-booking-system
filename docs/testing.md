@@ -124,6 +124,11 @@ dotnet test
 - `BookingScheduleIntegrationTests.CreateBooking_WhenSlotBusy_ReturnsScheduleConflictAndLogsWarning`
 - `BookingScheduleIntegrationTests.ApproveBooking_ReservesSlotAndChangesStatusToApproved`
 - `BookingScheduleIntegrationTests.CancelBooking_ReleasesSlotAndChangesStatusToCancelled`
+- `BookingConcurrencyIntegrationTests.ConcurrentApproveByTwoAdmins_OnlyOneSucceeds`
+- `BookingConcurrencyIntegrationTests.ConcurrentApproveAndReject_OnlyOneSucceeds`
+- `BookingConcurrencyIntegrationTests.ConcurrentApproveAndCancelByOwner_OnlyOneSucceeds`
+- `BookingConcurrencyIntegrationTests.ConcurrentApproveOfOverlappingBookings_OnlyOneSucceeds`
+- `BookingConcurrencyIntegrationTests.ConcurrentApproveAndSetMaintenance_OnlyOneSucceeds`
 
 Требование к журналированию в тестах:
 

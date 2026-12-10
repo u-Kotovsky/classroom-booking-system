@@ -20,6 +20,7 @@ public sealed class BookingsDbContext : DbContext
         booking.HasKey(item => item.Id);
         booking.Property(item => item.Purpose).HasMaxLength(256).IsRequired();
         booking.Property(item => item.Status).HasMaxLength(32).IsRequired();
+        booking.Property(item => item.Version).IsConcurrencyToken();
         booking.HasIndex(item => item.UserId);
         booking.HasIndex(item => item.Status);
         booking.HasIndex(item => new { item.ClassroomId, item.StartTime });

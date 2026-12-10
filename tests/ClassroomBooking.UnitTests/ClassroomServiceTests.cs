@@ -119,7 +119,10 @@ public class ClassroomServiceTests
             }
 
             var factory = new SharedConnectionFactory(options);
-            var service = new ClassroomService(factory, NullLogger<ClassroomService>.Instance);
+            var service = new ClassroomService(
+                factory,
+                new EmptyScheduleQuery(),
+                NullLogger<ClassroomService>.Instance);
 
             return new TestDatabase(connection, service);
         }
@@ -139,6 +142,18 @@ public class ClassroomServiceTests
             }
 
             public ClassroomsDbContext CreateDbContext() => new(_options);
+        }
+    }
+
+    private sealed class EmptyScheduleQuery : IScheduleQueryService
+    {
+        public Task<IReadOnlyList<ScheduleSlotDto>> GetClassroomSlotsAsync(
+            Guid classroomId,
+            DateTime? rangeStart = null,
+            DateTime? rangeEnd = null,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<ScheduleSlotDto>>([]);
         }
     }
 }

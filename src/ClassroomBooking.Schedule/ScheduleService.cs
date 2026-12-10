@@ -188,7 +188,7 @@ public sealed class ScheduleService :
         {
             await context.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        catch (DbUpdateException exception) when (IsConstraintViolation(exception))
         {
             LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
             throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
@@ -503,4 +503,7 @@ public sealed class ScheduleService :
             "Schedule release rejected: {Operation} {Result} BookingId={BookingId} ClassroomId={ClassroomId} StartTime={StartTime} EndTime={EndTime} ErrorCode={ErrorCode}",
             "ReleaseSlot", "Rejected", request.BookingId, request.ClassroomId, request.StartTime, request.EndTime, errorCode);
     }
+
+    private static bool IsConstraintViolation(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: 19 };
 }
