@@ -3,56 +3,131 @@
 @{
     ViewData["Title"] = "Управление аудиториями";
 }
+
 <h1>Управление аудиториями</h1>
-<table>
-    <tr>
-        <th>Название</th>
-        <th>Здание</th>
-        <th>Вместимость</th>
-        <th>Тип</th>
-        <th>Состояние</th>
-        <th>Сменить состояние</th>
-        <th>Изменить</th>
-    </tr>
-    @foreach (var room in Model.Classrooms)
-    {
+
+@if (Model.Classrooms.Count == 0)
+{
+    <div class="empty-state">Аудитории не найдены.</div>
+}
+else
+{
+    <table>
         <tr>
-            <td>@room.Name</td>
-            <td>@room.Building</td>
-            <td>@room.Capacity</td>
-            <td>@room.Type</td>
-            <td>@room.Status</td>
-            <td>
-                <form method="post" asp-page-handler="Status" class="inline">
-                    <input type="hidden" name="classroomId" value="@room.Id" />
-                    <select name="status">
-                        @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
-                        {
-                            <option value="@status" selected="@(room.Status == status ? "selected" : null)">@status</option>
-                        }
-                    </select>
-                    <button type="submit">Сохранить</button>
-                </form>
-            </td>
-            <td>
-                <form method="post" asp-page-handler="Update">
-                    <input type="hidden" name="EditId" value="@room.Id" />
-                    <input name="EditName" value="@room.Name" maxlength="64" size="10" />
-                    <input name="EditBuilding" value="@room.Building" maxlength="64" size="10" />
-                    <input name="EditCapacity" type="number" min="1" value="@room.Capacity" />
-                    <input name="EditType" value="@room.Type" maxlength="64" size="10" />
-                    <button type="submit">Изменить</button>
-                </form>
-            </td>
+            <th>Название</th>
+            <th>Здание</th>
+            <th>Вместимость</th>
+            <th>Тип</th>
+            <th>Состояние</th>
+            <th>Сменить состояние</th>
+            <th>Изменить</th>
         </tr>
-    }
-</table>
+        @foreach (var room in Model.Classrooms)
+        {
+            <tr>
+                <td>@room.Name</td>
+                <td>@room.Building</td>
+                <td>@room.Capacity</td>
+                <td>@room.Type</td>
+                <td><span class="badge badge-@(room.Status.ToLower())">@StatusLabels.Classroom(room.Status)</span></td>
+                <td>
+                    <form method="post" asp-page-handler="Status" class="inline"
+                          data-confirm="Изменить состояние аудитории?">
+                        <input type="hidden" name="classroomId" value="@room.Id" />
+                        <select name="status">
+                            <option value="@ClassroomStatuses.Available" selected="@(room.Status == ClassroomStatuses.Available ? "selected" : null)">Доступна</option>
+                            <option value="@ClassroomStatuses.Maintenance" selected="@(room.Status == ClassroomStatuses.Maintenance ? "selected" : null)">На обслуживании</option>
+                            <option value="@ClassroomStatuses.Unavailable" selected="@(room.Status == ClassroomStatuses.Unavailable ? "selected" : null)">Недоступна</option>
+                        </select>
+                        <button type="submit" class="secondary">Сохранить</button>
+                    </form>
+                </td>
+                <td>
+                    <form method="post" asp-page-handler="Update" class="inline">
+                        <input type="hidden" name="EditId" value="@room.Id" />
+                        <input name="EditName" value="@room.Name" maxlength="64" size="8" required />
+                        <input name="EditBuilding" value="@room.Building" maxlength="64" size="8" required />
+                        <input name="EditCapacity" type="number" min="1" value="@room.Capacity" style="width:60px;" required />
+                        <input name="EditType" value="@room.Type" maxlength="64" size="10" required />
+                        <input name="EditEquipment" value="@room.Equipment" maxlength="512" size="10" placeholder="Оборудование" />
+                        <button type="submit" class="secondary">Изменить</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </table>
+}
 
 <h2>Добавить аудиторию</h2>
 <form method="post" asp-page-handler="Create">
-    <label>Название <input asp-for="Name" /></label>
-    <label>Здание <input asp-for="Building" /></label>
-    <label>Вместимость <input asp-for="Capacity" type="number" /></label>
-    <label>Тип <input asp-for="Type" /></label>
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="form-row">
+        <div class="form-group">
+            <label>Название</label>
+            <input asp-for="Name" required />
+            <span asp-validation-for="Name" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Здание</label>
+            <select asp-for="Building" required>
+                <option value="">— выберите —</option>
+                @foreach (var b in Model.Buildings)
+                {
+                    <option value="@b">@b</option>
+                }
+                <option value="__new__">Другое…</option>
+            </select>
+            <input id="newBuilding" placeholder="Введите здание" style="display:none;" />
+            <span asp-validation-for="Building" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Вместимость</label>
+            <input asp-for="Capacity" type="number" min="1" required />
+            <span asp-validation-for="Capacity" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Тип</label>
+            <select asp-for="Type" required>
+                <option value="">— выберите —</option>
+                @foreach (var t in Model.Types)
+                {
+                    <option value="@t">@t</option>
+                }
+                <option value="__new__">Другой…</option>
+            </select>
+            <input id="newType" placeholder="Введите тип" style="display:none;" />
+            <span asp-validation-for="Type" class="field-validation-error"></span>
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group" style="flex:1;">
+            <label>Оборудование (через запятую)</label>
+            <input asp-for="Equipment" maxlength="512" style="width:100%;" placeholder="Проектор, HDMI, доска" />
+            <span asp-validation-for="Equipment" class="field-validation-error"></span>
+        </div>
+    </div>
     <button type="submit">Добавить</button>
 </form>
+
+@section Scripts {
+    <script>
+        function toggleCustom(selectId, inputId) {
+            var select = document.getElementById(selectId);
+            var input = document.getElementById(inputId);
+            if (!select || !input) return;
+            select.addEventListener('change', function() {
+                if (select.value === '__new__') {
+                    input.style.display = '';
+                    input.name = select.name;
+                    select.name = '';
+                } else {
+                    input.style.display = 'none';
+                    input.name = '';
+                    select.name = select.id;
+                }
+            });
+        }
+        toggleCustom('Building', 'newBuilding');
+        toggleCustom('Type', 'newType');
+    </script>
+}

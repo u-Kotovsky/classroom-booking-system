@@ -12,31 +12,72 @@ public class BookingsModel : PageModel
     private readonly IBookingService _bookingService;
     private readonly IClassroomService _classroomService;
     private readonly IUserService _userService;
+    private readonly OrganizationTime _orgTime;
     private Dictionary<Guid, string> _classroomNames = new();
     private Dictionary<Guid, string> _userNames = new();
 
     public BookingsModel(
         IBookingService bookingService,
         IClassroomService classroomService,
-        IUserService userService)
+        IUserService userService,
+        OrganizationTime orgTime)
     {
         _bookingService = bookingService;
         _classroomService = classroomService;
         _userService = userService;
+        _orgTime = orgTime;
     }
 
+    [BindProperty(SupportsGet = true)] public string? FilterStatus { get; set; }
+    [BindProperty(SupportsGet = true)] public Guid? FilterClassroomId { get; set; }
+    [BindProperty(SupportsGet = true)] public DateTime? FilterFrom { get; set; }
+    [BindProperty(SupportsGet = true)] public DateTime? FilterTo { get; set; }
+    [BindProperty(SupportsGet = true)] public int CurrentPage { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int PageSize { get; set; } = 20;
+
     public IReadOnlyList<BookingDto> Bookings { get; private set; } = [];
+    public IReadOnlyList<ClassroomDto> AllClassrooms { get; private set; } = [];
+    public int TotalCount { get; private set; }
+    public int TotalPages => (int)Math.Ceiling((double)TotalCount / PageSize);
+    public bool HasPrev => CurrentPage > 1;
+    public bool HasNext => CurrentPage < TotalPages;
 
     public string ClassroomName(Guid id) => _classroomNames.GetValueOrDefault(id, id.ToString());
     public string UserName(Guid id) => _userNames.GetValueOrDefault(id, id.ToString());
+    public string FormatTime(DateTime utc) => _orgTime.Format(utc);
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        Bookings = await _bookingService.GetAllBookingsAsync(cancellationToken);
-        var rooms = await _classroomService.GetClassroomsAsync(null, cancellationToken);
-        _classroomNames = rooms.ToDictionary(room => room.Id, room => room.Name);
+        var allBookings = await _bookingService.GetAllBookingsAsync(cancellationToken);
+
+        var filtered = allBookings.AsEnumerable();
+        if (!string.IsNullOrEmpty(FilterStatus))
+        {
+            filtered = filtered.Where(b => b.Status == FilterStatus);
+        }
+        if (FilterClassroomId.HasValue)
+        {
+            filtered = filtered.Where(b => b.ClassroomId == FilterClassroomId.Value);
+        }
+        if (FilterFrom.HasValue)
+        {
+            var fromUtc = ContractTime.ToUtc(FilterFrom.Value);
+            filtered = filtered.Where(b => b.EndTime > fromUtc);
+        }
+        if (FilterTo.HasValue)
+        {
+            var toUtc = ContractTime.ToUtc(FilterTo.Value.Date.AddDays(1));
+            filtered = filtered.Where(b => b.StartTime < toUtc);
+        }
+
+        var list = filtered.ToList();
+        TotalCount = list.Count;
+        Bookings = list.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList();
+
+        AllClassrooms = await _classroomService.GetClassroomsAsync(null, cancellationToken);
+        _classroomNames = AllClassrooms.ToDictionary(r => r.Id, r => r.Name);
         var users = await _userService.GetUsersAsync(cancellationToken);
-        _userNames = users.ToDictionary(user => user.Id, user => user.FullName);
+        _userNames = users.ToDictionary(u => u.Id, u => u.FullName);
     }
 
     public async Task<IActionResult> OnPostApproveAsync(Guid bookingId, CancellationToken cancellationToken)
@@ -62,6 +103,6 @@ public class BookingsModel : PageModel
         {
             TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
         }
-        return RedirectToPage();
+        return RedirectToPage("/Admin/Bookings", new { FilterStatus, FilterClassroomId, FilterFrom, FilterTo, CurrentPage, PageSize });
     }
 }

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using ClassroomBooking.Api.Infrastructure;
 using ClassroomBooking.Contracts;
 using Microsoft.AspNetCore.Authorization;
@@ -16,9 +17,19 @@ public class ChangePasswordModel : PageModel
         _userService = userService;
     }
 
-    [BindProperty] public string CurrentPassword { get; set; } = string.Empty;
-    [BindProperty] public string NewPassword { get; set; } = string.Empty;
-    [BindProperty] public string ConfirmPassword { get; set; } = string.Empty;
+    [BindProperty]
+    [Required(ErrorMessage = "Укажите текущий пароль.")]
+    public string CurrentPassword { get; set; } = string.Empty;
+
+    [BindProperty]
+    [Required(ErrorMessage = "Укажите новый пароль.")]
+    [MinLength(8, ErrorMessage = "Новый пароль должен быть не менее 8 символов.")]
+    public string NewPassword { get; set; } = string.Empty;
+
+    [BindProperty]
+    [Required(ErrorMessage = "Повторите новый пароль.")]
+    [Compare(nameof(NewPassword), ErrorMessage = "Пароли не совпадают.")]
+    public string ConfirmPassword { get; set; } = string.Empty;
 
     public void OnGet()
     {
@@ -26,11 +37,11 @@ public class ChangePasswordModel : PageModel
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
-        if (NewPassword != ConfirmPassword)
+        if (!ModelState.IsValid)
         {
-            ModelState.AddModelError(string.Empty, "Новый пароль и повтор не совпадают.");
             return Page();
         }
+
         try
         {
             await _userService.ChangePasswordAsync(
@@ -40,7 +51,7 @@ public class ChangePasswordModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            ModelState.AddModelError(string.Empty, exception.ErrorCode);
+            ModelState.AddModelError(string.Empty, ErrorMessages.GetUserMessage(exception.ErrorCode));
             return Page();
         }
     }

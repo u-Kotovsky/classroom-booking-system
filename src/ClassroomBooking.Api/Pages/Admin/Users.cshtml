@@ -3,26 +3,56 @@
 @{
     ViewData["Title"] = "Пользователи";
 }
+
 <h1>Пользователи</h1>
-<table>
-    <tr><th>ФИО</th><th>E-mail</th><th>Роль</th></tr>
-    @foreach (var user in Model.Users)
-    {
-        <tr><td>@user.FullName</td><td>@user.Email</td><td>@user.Role</td></tr>
-    }
-</table>
+
+@if (Model.Users.Count == 0)
+{
+    <div class="empty-state">Пользователи не найдены.</div>
+}
+else
+{
+    <table>
+        <tr><th>ФИО</th><th>E-mail</th><th>Роль</th></tr>
+        @foreach (var user in Model.Users)
+        {
+            <tr>
+                <td>@user.FullName</td>
+                <td>@user.Email</td>
+                <td>@StatusLabels.Role(user.Role)</td>
+            </tr>
+        }
+    </table>
+}
+
 <h2>Добавить пользователя</h2>
 <form method="post" asp-page-handler="Create">
-    <label>ФИО <input asp-for="FullName" /></label>
-    <label>E-mail <input asp-for="Email" type="email" /></label>
-    <label>
-        Роль
-        <select asp-for="Role">
-            <option value="@UserRoles.Student">Student</option>
-            <option value="@UserRoles.Teacher">Teacher</option>
-            <option value="@UserRoles.Admin">Admin</option>
-        </select>
-    </label>
-    <label>Пароль <input asp-for="Password" type="password" /></label>
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="form-row">
+        <div class="form-group">
+            <label>ФИО</label>
+            <input asp-for="FullName" required />
+            <span asp-validation-for="FullName" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>E-mail</label>
+            <input asp-for="Email" type="email" required />
+            <span asp-validation-for="Email" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Роль</label>
+            <select asp-for="Role" required>
+                <option value="@UserRoles.Student">Студент</option>
+                <option value="@UserRoles.Teacher">Преподаватель</option>
+                <option value="@UserRoles.Admin">Администратор</option>
+            </select>
+            <span asp-validation-for="Role" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Пароль (мин. 8 символов)</label>
+            <input asp-for="Password" type="password" minlength="8" required />
+            <span asp-validation-for="Password" class="field-validation-error"></span>
+        </div>
+    </div>
     <button type="submit">Добавить</button>
 </form>

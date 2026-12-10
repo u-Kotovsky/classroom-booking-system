@@ -3,13 +3,20 @@
 @{
     ViewData["Title"] = "Вход";
 }
+
 <h1>Вход в систему</h1>
-@if (!ViewData.ModelState.IsValid)
-{
-    <div asp-validation-summary="All" class="alert alert-error"></div>
-}
-<form method="post" asp-route-returnUrl="@Model.ReturnUrl">
-    <p><label>E-mail <input asp-for="Email" type="email" /></label></p>
-    <p><label>Пароль <input asp-for="Password" type="password" /></label></p>
+
+<form method="post" asp-route-returnUrl="@Model.ReturnUrl" style="max-width:400px;">
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="form-group" style="margin-bottom:12px;">
+        <label>E-mail</label>
+        <input asp-for="Email" type="email" required style="width:100%;" />
+        <span asp-validation-for="Email" class="field-validation-error"></span>
+    </div>
+    <div class="form-group" style="margin-bottom:12px;">
+        <label>Пароль</label>
+        <input asp-for="Password" type="password" required style="width:100%;" />
+        <span asp-validation-for="Password" class="field-validation-error"></span>
+    </div>
     <button type="submit">Войти</button>
 </form>

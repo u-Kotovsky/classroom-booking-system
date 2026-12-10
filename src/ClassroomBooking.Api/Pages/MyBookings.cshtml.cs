@@ -11,18 +11,23 @@ public class MyBookingsModel : PageModel
 {
     private readonly IBookingService _bookingService;
     private readonly IClassroomService _classroomService;
+    private readonly OrganizationTime _orgTime;
     private Dictionary<Guid, string> _classroomNames = new();
 
-    public MyBookingsModel(IBookingService bookingService, IClassroomService classroomService)
+    public MyBookingsModel(
+        IBookingService bookingService,
+        IClassroomService classroomService,
+        OrganizationTime orgTime)
     {
         _bookingService = bookingService;
         _classroomService = classroomService;
+        _orgTime = orgTime;
     }
 
     public IReadOnlyList<BookingDto> Bookings { get; private set; } = [];
-
     public string ClassroomName(Guid classroomId) =>
         _classroomNames.GetValueOrDefault(classroomId, classroomId.ToString());
+    public string FormatTime(DateTime utc) => _orgTime.Format(utc);
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {

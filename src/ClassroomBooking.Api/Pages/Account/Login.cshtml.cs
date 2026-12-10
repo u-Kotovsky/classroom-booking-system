@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using ClassroomBooking.Contracts;
 using Microsoft.AspNetCore.Authentication;
@@ -18,8 +19,15 @@ public class LoginModel : PageModel
         _authService = authService;
     }
 
-    [BindProperty] public string Email { get; set; } = string.Empty;
-    [BindProperty] public string Password { get; set; } = string.Empty;
+    [BindProperty]
+    [Required(ErrorMessage = "Укажите e-mail.")]
+    [EmailAddress(ErrorMessage = "Некорректный формат e-mail.")]
+    public string Email { get; set; } = string.Empty;
+
+    [BindProperty]
+    [Required(ErrorMessage = "Укажите пароль.")]
+    public string Password { get; set; } = string.Empty;
+
     public string? ReturnUrl { get; set; }
 
     public IActionResult OnGet(string? returnUrl = null)
@@ -35,6 +43,12 @@ public class LoginModel : PageModel
     public async Task<IActionResult> OnPostAsync(string? returnUrl = null)
     {
         ReturnUrl = returnUrl;
+
+        if (!ModelState.IsValid)
+        {
+            return Page();
+        }
+
         var user = await _authService.AuthenticateAsync(Email, Password, HttpContext.RequestAborted);
         if (user is null)
         {

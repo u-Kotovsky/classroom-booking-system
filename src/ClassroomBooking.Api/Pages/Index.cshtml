@@ -3,44 +3,78 @@
 @{
     ViewData["Title"] = "Каталог аудиторий";
 }
+
 <h1>Каталог аудиторий</h1>
-<form method="get">
-    <fieldset>
-        <label>Здание <input name="Building" value="@Model.Building" /></label>
-        <label>Тип <input name="Type" value="@Model.Type" /></label>
-        <label>Мин. вместимость <input name="MinCapacity" type="number" value="@Model.MinCapacity" /></label>
-        <label>Состояние
-            <select name="Status">
-                <option value="">все</option>
-                @foreach (var status in new[] { ClassroomStatuses.Available, ClassroomStatuses.Maintenance, ClassroomStatuses.Unavailable })
-                {
-                    <option value="@status" selected="@(Model.Status == status ? "selected" : null)">@status</option>
-                }
-            </select>
-        </label>
-        <button type="submit">Фильтровать</button>
-    </fieldset>
+<p style="font-size:0.85rem;color:#666;">Часовой пояс организации: @Model.TimeZoneName</p>
+
+<form method="get" class="filter-bar">
+    <div class="form-group">
+        <label>Здание</label>
+        <select name="Building">
+            <option value="">Все здания</option>
+            @foreach (var b in Model.Buildings)
+            {
+                <option value="@b" selected="@(Model.Building == b ? "selected" : null)">@b</option>
+            }
+        </select>
+    </div>
+    <div class="form-group">
+        <label>Тип</label>
+        <select name="Type">
+            <option value="">Все типы</option>
+            @foreach (var t in Model.Types)
+            {
+                <option value="@t" selected="@(Model.Type == t ? "selected" : null)">@t</option>
+            }
+        </select>
+    </div>
+    <div class="form-group">
+        <label>Мин. вместимость</label>
+        <input name="MinCapacity" type="number" min="1" value="@Model.MinCapacity" style="width:100px;" />
+    </div>
+    <div class="form-group">
+        <label>Состояние</label>
+        <select name="Status">
+            <option value="">Все</option>
+            <option value="@ClassroomStatuses.Available" selected="@(Model.Status == ClassroomStatuses.Available ? "selected" : null)">Доступна</option>
+            <option value="@ClassroomStatuses.Maintenance" selected="@(Model.Status == ClassroomStatuses.Maintenance ? "selected" : null)">На обслуживании</option>
+            <option value="@ClassroomStatuses.Unavailable" selected="@(Model.Status == ClassroomStatuses.Unavailable ? "selected" : null)">Недоступна</option>
+        </select>
+    </div>
+    <div class="form-group">
+        <label>Оборудование</label>
+        <input name="Equipment" value="@Model.Equipment" placeholder="Напр. HDMI" />
+    </div>
+    <button type="submit">Применить фильтры</button>
 </form>
-<table>
-    <tr>
-		<th>Название</th>
-		<th>Здание</th>
-		<th>Вместимость</th>
-		<th>Тип</th>
-		<th>Состояние</th>
-		<th>Оборудование</th>
-		<th></th>
-	</tr>
-    @foreach (var room in Model.Classrooms)
-    {
+
+@if (Model.Classrooms.Count == 0)
+{
+    <div class="empty-state">Аудитории не найдены. Измените параметры фильтра.</div>
+}
+else
+{
+    <table>
         <tr>
-            <td>@room.Name</td>
-            <td>@room.Building</td>
-            <td>@room.Capacity</td>
-            <td>@room.Type</td>
-            <td>@room.Status</td>
-            <td>@room.Equipment</td>
-            <td><a asp-page="/Classroom" asp-route-id="@room.Id">Расписание и бронирование</a></td>
+            <th>Название</th>
+            <th>Здание</th>
+            <th>Вместимость</th>
+            <th>Тип</th>
+            <th>Состояние</th>
+            <th>Оборудование</th>
+            <th></th>
         </tr>
-    }
-</table>
+        @foreach (var room in Model.Classrooms)
+        {
+            <tr>
+                <td>@room.Name</td>
+                <td>@room.Building</td>
+                <td>@room.Capacity</td>
+                <td>@room.Type</td>
+                <td><span class="badge badge-@(room.Status.ToLower())">@StatusLabels.Classroom(room.Status)</span></td>
+                <td>@(string.IsNullOrEmpty(room.Equipment) ? "—" : room.Equipment)</td>
+                <td><a asp-page="/Classroom" asp-route-id="@room.Id">Расписание и бронирование</a></td>
+            </tr>
+        }
+    </table>
+}

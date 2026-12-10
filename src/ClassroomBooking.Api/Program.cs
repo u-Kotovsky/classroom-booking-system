@@ -23,6 +23,8 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<ContractOperationExceptionFilter>();
 });
 builder.Services.AddRazorPages();
+var orgTimeZoneId = builder.Configuration["Organization:TimeZoneId"] ?? "Europe/Moscow";
+builder.Services.AddSingleton(new OrganizationTime(orgTimeZoneId));
 builder.Services.AddOpenApi();
 
 builder.Services

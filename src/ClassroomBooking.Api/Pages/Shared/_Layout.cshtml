@@ -5,21 +5,66 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@ViewData["Title"] — Бронирование аудиторий</title>
     <style>
-            body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
-            header { background: #1f3a5f; color: #fff; padding: 10px 24px; display: flex; gap: 16px; align-items: center; }
-            header a { color: #fff; text-decoration: none; }
-            main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-            table { border-collapse: collapse; width: 100%; background: #fff; }
-            th, td { border: 1px solid #d5d9e0; padding: 6px 10px; text-align: left; }
-            th { background: #e8ecf3; }
-            .alert { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
-            .alert-error { background: #fde2e2; color: #8a1f1f; }
-            .alert-success { background: #e2fde6; color: #1f6e2c; }
-            form.inline { display: inline; }
-            header form { margin: 0; }
-            input, select, button { padding: 4px 8px; }
-            fieldset { background: #fff; margin-bottom: 16px; }
-            .spacer { flex-grow: 1; }
+        * { box-sizing: border-box; }
+        body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f5f6f8; color: #222; line-height: 1.5; }
+        header { background: #1f3a5f; color: #fff; padding: 10px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+        header a { color: #fff; text-decoration: none; padding: 4px 8px; border-radius: 4px; }
+        header a:hover { background: rgba(255,255,255,0.15); }
+        main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+        h1 { font-size: 1.5rem; margin-bottom: 16px; }
+        h2 { font-size: 1.2rem; margin: 20px 0 10px; }
+        table { border-collapse: collapse; width: 100%; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        th, td { border: 1px solid #d5d9e0; padding: 8px 12px; text-align: left; font-size: 0.9rem; }
+        th { background: #e8ecf3; font-weight: 600; white-space: nowrap; }
+        tr:hover { background: #f8f9fb; }
+        .alert { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 0.9rem; }
+        .alert-error { background: #fde2e2; color: #8a1f1f; border: 1px solid #f5c6c6; }
+        .alert-success { background: #e2fde6; color: #1f6e2c; border: 1px solid #c6f5ce; }
+        .alert-info { background: #e2ecfd; color: #1f3a6e; border: 1px solid #c6d6f5; }
+        form.inline { display: inline; }
+        header form { margin: 0; }
+        input, select, button, textarea { padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.9rem; font-family: inherit; }
+        input:focus, select:focus, textarea:focus { outline: none; border-color: #1f3a5f; box-shadow: 0 0 0 2px rgba(31,58,95,0.15); }
+        button { background: #1f3a5f; color: #fff; border: none; cursor: pointer; border-radius: 4px; padding: 6px 14px; }
+        button:hover { background: #2a4d7a; }
+        button.secondary { background: #6c757d; }
+        button.secondary:hover { background: #5a6268; }
+        button.danger { background: #c0392b; }
+        button.danger:hover { background: #a93226; }
+        fieldset { background: #fff; margin-bottom: 16px; border: 1px solid #ddd; border-radius: 8px; padding: 16px; }
+        legend { font-weight: 600; padding: 0 8px; }
+        .spacer { flex-grow: 1; }
+        .form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+        .form-group { display: flex; flex-direction: column; gap: 4px; }
+        .form-group label { font-size: 0.85rem; font-weight: 500; color: #555; }
+        .empty-state { text-align: center; padding: 40px 20px; color: #888; font-size: 0.95rem; background: #fff; border-radius: 8px; border: 1px dashed #ccc; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: 500; }
+        .badge-pending { background: #fff3cd; color: #856404; }
+        .badge-approved { background: #d4edda; color: #155724; }
+        .badge-rejected { background: #f8d7da; color: #721c24; }
+        .badge-cancelled { background: #e2e3e5; color: #383d41; }
+        .badge-available { background: #d4edda; color: #155724; }
+        .badge-maintenance { background: #fff3cd; color: #856404; }
+        .badge-unavailable { background: #f8d7da; color: #721c24; }
+        .badge-booked { background: #cce5ff; color: #004085; }
+        .badge-blocked { background: #f8d7da; color: #721c24; }
+        .badge-free { background: #d4edda; color: #155724; }
+        .pagination { display: flex; gap: 8px; align-items: center; margin-top: 16px; justify-content: center; }
+        .pagination a, .pagination span { padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px; text-decoration: none; color: #333; font-size: 0.9rem; }
+        .pagination a:hover { background: #e8ecf3; }
+        .pagination .active { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
+        .pagination .disabled { color: #aaa; pointer-events: none; }
+        .validation-summary { color: #8a1f1f; margin-bottom: 12px; }
+        .validation-summary ul { margin: 4px 0; padding-left: 20px; }
+        .field-validation-error { color: #8a1f1f; font-size: 0.8rem; }
+        .slot-timeline { display: flex; gap: 2px; height: 24px; background: #e8ecf3; border-radius: 4px; overflow: hidden; margin: 4px 0; }
+        .slot-block { height: 100%; min-width: 2px; }
+        .slot-block.booked { background: #4a90d9; }
+        .slot-block.blocked { background: #c0392b; }
+        .slot-block.pending { background: #f39c12; }
+        .schedule-day { margin-bottom: 16px; }
+        .schedule-day-header { font-weight: 600; margin-bottom: 6px; padding: 4px 0; border-bottom: 2px solid #1f3a5f; }
+        .filter-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; padding: 12px; background: #fff; border-radius: 8px; border: 1px solid #ddd; }
     </style>
 </head>
 <body>
@@ -38,10 +83,10 @@
         <span class="spacer"></span>
         @if (User.Identity?.IsAuthenticated == true)
         {
-            <span>@User.Identity.Name</span>
+            <span style="font-size:0.9rem;">@User.Identity.Name</span>
             <a asp-page="/Account/ChangePassword">Сменить пароль</a>
             <form asp-page="/Account/Logout" method="post" class="inline">
-                <button type="submit">Выйти</button>
+                <button type="submit" class="secondary">Выйти</button>
             </form>
         }
         else
@@ -52,7 +97,7 @@
     <main>
         @if (TempData["ErrorMessage"] is string error)
         {
-            <div class="alert alert-error">Ошибка: @error</div>
+            <div class="alert alert-error">@error</div>
         }
         @if (TempData["SuccessMessage"] is string success)
         {
@@ -60,5 +105,15 @@
         }
         @RenderBody()
     </main>
+    <script>
+        document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+            form.addEventListener('submit', function (e) {
+                if (!confirm(form.getAttribute('data-confirm'))) {
+                    e.preventDefault();
+                }
+            });
+        });
+    </script>
+    @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

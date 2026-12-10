@@ -3,33 +3,98 @@
 @{
     ViewData["Title"] = Model.Classroom.Name;
 }
+
 <h1>@Model.Classroom.Name (@Model.Classroom.Building)</h1>
-<p>Тип: @Model.Classroom.Type. Вместимость: @Model.Classroom.Capacity. Состояние: @Model.Classroom.Status.</p>
-
-<h2>Занятые интервалы</h2>
-<table>
-    <tr><th>Начало (UTC)</th><th>Конец (UTC)</th><th>Статус</th></tr>
-    @foreach (var slot in Model.Slots)
-    {
-        <tr>
-            <td>@slot.StartTime.ToString("yyyy-MM-dd HH:mm")</td>
-            <td>@slot.EndTime.ToString("yyyy-MM-dd HH:mm")</td>
-            <td>@slot.Status</td>
-        </tr>
-    }
-</table>
-
-@if (User.Identity?.IsAuthenticated == true)
+<p>
+    Тип: @Model.Classroom.Type. Вместимость: @Model.Classroom.Capacity.
+    Состояние: <span class="badge badge-@(Model.Classroom.Status.ToLower())">@StatusLabels.Classroom(Model.Classroom.Status)</span>
+</p>
+@if (!string.IsNullOrEmpty(Model.Classroom.Equipment))
 {
-    <h2>Новая заявка</h2>
-    <form method="post" asp-page-handler="Book" asp-route-id="@Model.Classroom.Id">
-        <label>Начало (UTC) <input type="datetime-local" name="StartTime" value="@Model.StartTime.ToString("yyyy-MM-ddTHH:mm")" /></label>
-        <label>Конец (UTC) <input type="datetime-local" name="EndTime" value="@Model.EndTime.ToString("yyyy-MM-ddTHH:mm")" /></label>
-        <label>Цель <input name="Purpose" maxlength="256" value="@Model.Purpose" /></label>
-        <button type="submit">Создать заявку</button>
-    </form>
+    <p>Оборудование: @Model.Classroom.Equipment</p>
+}
+
+<h2>Расписание занятости</h2>
+
+<form method="get" class="filter-bar">
+    <div class="form-group">
+        <label>С даты</label>
+        <input type="date" name="ScheduleFrom" value="@Model.ScheduleFrom?.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="form-group">
+        <label>По дату</label>
+        <input type="date" name="ScheduleTo" value="@Model.ScheduleTo?.ToString("yyyy-MM-dd")" />
+    </div>
+    <button type="submit">Показать</button>
+    <a asp-page="/Classroom" asp-route-id="@Model.Classroom.Id" style="align-self:flex-end;padding:6px;">Сбросить</a>
+</form>
+
+@if (!Model.Slots.Any())
+{
+    <div class="empty-state">Нет записей расписания за выбранный период.</div>
 }
 else
 {
-    <p><a asp-page="/Account/Login">Войдите</a>, чтобы создать заявку.</p>
+    @foreach (var dayGroup in Model.SlotsByDay.OrderBy(g => g.Key))
+    {
+        <div class="schedule-day">
+            <div class="schedule-day-header">@dayGroup.Key</div>
+            <table>
+                <tr><th>Начало</th><th>Конец</th><th>Статус</th></tr>
+                @foreach (var slot in dayGroup.OrderBy(s => s.StartTime))
+                {
+                    <tr>
+                        <td>@Model.FormatSlotTime(slot.StartTime)</td>
+                        <td>@Model.FormatSlotTime(slot.EndTime)</td>
+                        <td><span class="badge badge-@(slot.Status.ToLower())">@StatusLabels.Slot(slot.Status)</span></td>
+                    </tr>
+                }
+            </table>
+        </div>
+    }
+}
+
+@if (Model.CanBook)
+{
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <h2>Новая заявка на бронирование</h2>
+        <form method="post" asp-page-handler="Book" asp-route-id="@Model.Classroom.Id">
+            <div asp-validation-summary="All" class="validation-summary"></div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Начало (местное время)</label>
+                    <input type="datetime-local" asp-for="StartTime"
+                           value="@Model.FormatForInput(Model.StartTime)" required />
+                    <span asp-validation-for="StartTime" class="field-validation-error"></span>
+                </div>
+                <div class="form-group">
+                    <label>Конец (местное время)</label>
+                    <input type="datetime-local" asp-for="EndTime"
+                           value="@Model.FormatForInput(Model.EndTime)" required />
+                    <span asp-validation-for="EndTime" class="field-validation-error"></span>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group" style="flex:1;">
+                    <label>Цель бронирования</label>
+                    <input asp-for="Purpose" maxlength="256" required style="width:100%;" />
+                    <span asp-validation-for="Purpose" class="field-validation-error"></span>
+                </div>
+            </div>
+            <button type="submit">Создать заявку</button>
+        </form>
+    }
+    else
+    {
+        <div class="alert alert-info">
+            <a asp-page="/Account/Login">Войдите</a>, чтобы создать заявку на бронирование.
+        </div>
+    }
+}
+else
+{
+    <div class="alert alert-info">
+        Аудитория находится в состоянии «@StatusLabels.Classroom(Model.Classroom.Status)» и недоступна для бронирования.
+    </div>
 }

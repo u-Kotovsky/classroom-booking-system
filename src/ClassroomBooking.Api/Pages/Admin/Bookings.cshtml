@@ -3,38 +3,101 @@
 @{
     ViewData["Title"] = "Все заявки";
 }
+
 <h1>Все заявки</h1>
-<table>
-    <tr><th>Пользователь</th><th>Аудитория</th><th>Начало (UTC)</th><th>Конец (UTC)</th><th>Цель</th><th>Статус</th><th>Действия</th></tr>
-    @foreach (var booking in Model.Bookings)
-    {
-        <tr>
-            <td>@Model.UserName(booking.UserId)</td>
-            <td>@Model.ClassroomName(booking.ClassroomId)</td>
-            <td>@booking.StartTime.ToString("yyyy-MM-dd HH:mm")</td>
-            <td>@booking.EndTime.ToString("yyyy-MM-dd HH:mm")</td>
-            <td>@booking.Purpose</td>
-            <td>@booking.Status</td>
-            <td>
-                @if (booking.Status == BookingStatuses.Pending)
-                {
-                    <form method="post" asp-page-handler="Approve" class="inline">
-                        <input type="hidden" name="bookingId" value="@booking.Id" />
-                        <button type="submit">Подтвердить</button>
-                    </form>
-                    <form method="post" asp-page-handler="Reject" class="inline">
-                        <input type="hidden" name="bookingId" value="@booking.Id" />
-                        <button type="submit">Отклонить</button>
-                    </form>
-                }
-                @if (booking.Status == BookingStatuses.Approved)
-                {
-                    <form method="post" asp-page-handler="Cancel" class="inline">
-                        <input type="hidden" name="bookingId" value="@booking.Id" />
-                        <button type="submit">Отменить</button>
-                    </form>
-                }
-            </td>
-        </tr>
-    }
-</table>
+
+<form method="get" class="filter-bar">
+    <div class="form-group">
+        <label>Статус</label>
+        <select name="FilterStatus">
+            <option value="">Все статусы</option>
+            <option value="@BookingStatuses.Pending" selected="@(Model.FilterStatus == BookingStatuses.Pending ? "selected" : null)">Ожидает подтверждения</option>
+            <option value="@BookingStatuses.Approved" selected="@(Model.FilterStatus == BookingStatuses.Approved ? "selected" : null)">Подтверждена</option>
+            <option value="@BookingStatuses.Rejected" selected="@(Model.FilterStatus == BookingStatuses.Rejected ? "selected" : null)">Отклонена</option>
+            <option value="@BookingStatuses.Cancelled" selected="@(Model.FilterStatus == BookingStatuses.Cancelled ? "selected" : null)">Отменена</option>
+        </select>
+    </div>
+    <div class="form-group">
+        <label>Аудитория</label>
+        <select name="FilterClassroomId">
+            <option value="">Все аудитории</option>
+            @foreach (var room in Model.AllClassrooms)
+            {
+                <option value="@room.Id" selected="@(Model.FilterClassroomId == room.Id ? "selected" : null)">@room.Name</option>
+            }
+        </select>
+    </div>
+    <div class="form-group">
+        <label>С даты</label>
+        <input type="date" name="FilterFrom" value="@Model.FilterFrom?.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="form-group">
+        <label>По дату</label>
+        <input type="date" name="FilterTo" value="@Model.FilterTo?.ToString("yyyy-MM-dd")" />
+    </div>
+    <button type="submit">Применить</button>
+    <a asp-page="/Admin/Bookings" style="align-self:flex-end;padding:6px;">Сбросить</a>
+</form>
+
+@if (Model.TotalCount == 0)
+{
+    <div class="empty-state">Заявки не найдены. Измените параметры фильтра.</div>
+}
+else
+{
+    <p style="font-size:0.85rem;color:#666;">Всего заявок: @Model.TotalCount</p>
+    <table>
+        <tr><th>Пользователь</th><th>Аудитория</th><th>Начало</th><th>Конец</th><th>Цель</th><th>Статус</th><th>Действия</th></tr>
+        @foreach (var booking in Model.Bookings)
+        {
+            <tr>
+                <td>@Model.UserName(booking.UserId)</td>
+                <td>@Model.ClassroomName(booking.ClassroomId)</td>
+                <td>@Model.FormatTime(booking.StartTime)</td>
+                <td>@Model.FormatTime(booking.EndTime)</td>
+                <td>@booking.Purpose</td>
+                <td><span class="badge badge-@(booking.Status.ToLower())">@StatusLabels.Booking(booking.Status)</span></td>
+                <td>
+                    @if (booking.Status == BookingStatuses.Pending)
+                    {
+                        <form method="post" asp-page-handler="Approve" class="inline">
+                            <input type="hidden" name="bookingId" value="@booking.Id" />
+                            <button type="submit">Подтвердить</button>
+                        </form>
+                        <form method="post" asp-page-handler="Reject" class="inline"
+                              data-confirm="Отклонить заявку?">
+                            <input type="hidden" name="bookingId" value="@booking.Id" />
+                            <button type="submit" class="danger">Отклонить</button>
+                        </form>
+                    }
+                    @if (booking.Status == BookingStatuses.Approved)
+                    {
+                        <form method="post" asp-page-handler="Cancel" class="inline"
+                              data-confirm="Отменить подтверждённое бронирование? Интервал станет свободным.">
+                            <input type="hidden" name="bookingId" value="@booking.Id" />
+                            <button type="submit" class="danger">Отменить</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </table>
+
+    <div class="pagination">
+        @if (Model.HasPrev)
+        {
+            <a asp-page="/Admin/Bookings" asp-route-Page="@(Model.CurrentPage - 1)"
+               asp-route-FilterStatus="@Model.FilterStatus" asp-route-FilterClassroomId="@Model.FilterClassroomId"
+               asp-route-FilterFrom="@Model.FilterFrom?.ToString("yyyy-MM-dd")" asp-route-FilterTo="@Model.FilterTo?.ToString("yyyy-MM-dd")"
+               asp-route-PageSize="@Model.PageSize">&laquo; Назад</a>
+        }
+        <span class="active">Стр. @Model.CurrentPage из @Model.TotalPages</span>
+        @if (Model.HasNext)
+        {
+            <a asp-page="/Admin/Bookings" asp-route-Page="@(Model.CurrentPage + 1)"
+               asp-route-FilterStatus="@Model.FilterStatus" asp-route-FilterClassroomId="@Model.FilterClassroomId"
+               asp-route-FilterFrom="@Model.FilterFrom?.ToString("yyyy-MM-dd")" asp-route-FilterTo="@Model.FilterTo?.ToString("yyyy-MM-dd")"
+               asp-route-PageSize="@Model.PageSize">Вперёд &raquo;</a>
+        }
+    </div>
+}

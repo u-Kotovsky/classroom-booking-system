@@ -3,27 +3,38 @@
 @{
     ViewData["Title"] = "Мои заявки";
 }
+
 <h1>Мои заявки</h1>
-<table>
-    <tr><th>Аудитория</th><th>Начало (UTC)</th><th>Конец (UTC)</th><th>Цель</th><th>Статус</th><th></th></tr>
-    @foreach (var booking in Model.Bookings)
-    {
-        <tr>
-            <td>@Model.ClassroomName(booking.ClassroomId)</td>
-            <td>@booking.StartTime.ToString("yyyy-MM-dd HH:mm")</td>
-            <td>@booking.EndTime.ToString("yyyy-MM-dd HH:mm")</td>
-            <td>@booking.Purpose</td>
-            <td>@booking.Status</td>
-            <td>
-                @if (booking.Status == BookingStatuses.Pending ||
-                    (booking.Status == BookingStatuses.Approved && User.IsInRole(UserRoles.Admin)))
-                {
-                    <form method="post" asp-page-handler="Cancel" class="inline">
-                        <input type="hidden" name="bookingId" value="@booking.Id" />
-                        <button type="submit">Отменить</button>
-                    </form>
-                }
-            </td>
-        </tr>
-    }
-</table>
+
+@if (Model.Bookings.Count == 0)
+{
+    <div class="empty-state">У вас пока нет заявок на бронирование.
+        Выберите аудиторию в <a asp-page="/Index">каталоге</a>, чтобы создать заявку.</div>
+}
+else
+{
+    <table>
+        <tr><th>Аудитория</th><th>Начало</th><th>Конец</th><th>Цель</th><th>Статус</th><th></th></tr>
+        @foreach (var booking in Model.Bookings)
+        {
+            <tr>
+                <td>@Model.ClassroomName(booking.ClassroomId)</td>
+                <td>@Model.FormatTime(booking.StartTime)</td>
+                <td>@Model.FormatTime(booking.EndTime)</td>
+                <td>@booking.Purpose</td>
+                <td><span class="badge badge-@(booking.Status.ToLower())">@StatusLabels.Booking(booking.Status)</span></td>
+                <td>
+                    @if (booking.Status == BookingStatuses.Pending ||
+                        (booking.Status == BookingStatuses.Approved && User.IsInRole(UserRoles.Admin)))
+                    {
+                        <form method="post" asp-page-handler="Cancel" class="inline"
+                              data-confirm="Вы уверены, что хотите отменить эту заявку?">
+                            <input type="hidden" name="bookingId" value="@booking.Id" />
+                            <button type="submit" class="danger">Отменить</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </table>
+}
