@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 9.0.x }
-      - run: dotnet restore
-      - run: dotnet build --no-restore
-      - run: dotnet format --verify-no-changes
-      - run: dotnet test --no-build
+      - run: dotnet restore ClassroomBooking.sln
+      - run: dotnet build ClassroomBooking.sln --no-restore
+      - run: dotnet format ClassroomBooking.sln --verify-no-changes
+      - run: dotnet test ClassroomBooking.sln --no-build
