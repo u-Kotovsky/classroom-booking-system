@@ -12,75 +12,46 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<string>(
-                name: "BuildingKey",
-                table: "Classrooms",
-                type: "TEXT",
-                maxLength: 64,
-                nullable: false,
-                defaultValue: "");
-
+                name: "BuildingKey", table: "Classrooms", type: "TEXT",
+                maxLength: 64, nullable: false, defaultValue: "");
             migrationBuilder.AddColumn<string>(
-                name: "NameKey",
-                table: "Classrooms",
-                type: "TEXT",
-                maxLength: 64,
-                nullable: false,
-                defaultValue: "");
+                name: "NameKey", table: "Classrooms", type: "TEXT",
+                maxLength: 64, nullable: false, defaultValue: "");
 
-            migrationBuilder.UpdateData(
-                table: "Classrooms",
-                keyColumn: "Id",
-                keyValue: new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f"),
-                columns: new[] { "BuildingKey", "NameKey" },
-                values: new object[] { "Корпус А", "А-101" });
+            migrationBuilder.Sql("UPDATE Classrooms SET NameKey = upper(trim(Name)), BuildingKey = upper(trim(Building));");
+            migrationBuilder.Sql("UPDATE Classrooms SET BuildingKey = 'КОРПУС А' WHERE Building = 'Корпус А';");
+            migrationBuilder.Sql("UPDATE Classrooms SET BuildingKey = 'КОРПУС Б' WHERE Building = 'Корпус Б';");
 
-            migrationBuilder.UpdateData(
-                table: "Classrooms",
-                keyColumn: "Id",
-                keyValue: new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40"),
-                columns: new[] { "BuildingKey", "NameKey" },
-                values: new object[] { "Корпус А", "А-205" });
+            // Устаревшее состояние модели: Reserved исключено (ADR-008 §2).
+            migrationBuilder.Sql("UPDATE Classrooms SET Status = 'Available' WHERE Status = 'Reserved';");
 
-            migrationBuilder.UpdateData(
-                table: "Classrooms",
-                keyColumn: "Id",
-                keyValue: new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41"),
-                columns: new[] { "BuildingKey", "NameKey" },
-                values: new object[] { "Корпус Б", "Б-310" });
-
-            migrationBuilder.UpdateData(
-                table: "Classrooms",
-                keyColumn: "Id",
-                keyValue: new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42"),
-                columns: new[] { "BuildingKey", "NameKey" },
-                values: new object[] { "Корпус Б", "Б-102" });
+            // Понятная диагностика вместо безымянного "UNIQUE constraint failed".
+            // RAISE доступен только внутри триггера, поэтому используется временный сторож.
+            migrationBuilder.Sql("""
+CREATE TEMP TABLE _classroom_upgrade_guard(Id INTEGER);
+CREATE TEMP TRIGGER _classroom_upgrade_guard_abort
+BEFORE INSERT ON _classroom_upgrade_guard
+BEGIN
+SELECT RAISE(ABORT, 'CLASSROOM_DUPLICATE_CONFLICT: в каталоге есть аудитории с одинаковым названием в одном здании. Переименуйте или объедините дубли и повторите обновление.');
+END;
+INSERT INTO _classroom_upgrade_guard(Id)
+SELECT 1 FROM Classrooms GROUP BY BuildingKey, NameKey HAVING COUNT(*) > 1 LIMIT 1;
+DROP TABLE _classroom_upgrade_guard;
+""");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Classrooms_BuildingKey_NameKey",
                 table: "Classrooms",
                 columns: new[] { "BuildingKey", "NameKey" },
                 unique: true);
-
-            migrationBuilder.Sql("UPDATE Classrooms SET NameKey = upper(Name), BuildingKey = upper(Building);");
-            migrationBuilder.Sql("UPDATE Classrooms SET BuildingKey = 'КОРПУС А' WHERE Building = 'Корпус А';");
-            migrationBuilder.Sql("UPDATE Classrooms SET BuildingKey = 'КОРПУС Б' WHERE Building = 'Корпус Б';");
-            migrationBuilder.Sql("UPDATE Classrooms SET Status = 'Available' WHERE Status = 'Reserved';");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropIndex(
-                name: "IX_Classrooms_BuildingKey_NameKey",
-                table: "Classrooms");
-
-            migrationBuilder.DropColumn(
-                name: "BuildingKey",
-                table: "Classrooms");
-
-            migrationBuilder.DropColumn(
-                name: "NameKey",
-                table: "Classrooms");
+            migrationBuilder.DropIndex(name: "IX_Classrooms_BuildingKey_NameKey", table: "Classrooms");
+            migrationBuilder.DropColumn(name: "BuildingKey", table: "Classrooms");
+            migrationBuilder.DropColumn(name: "NameKey", table: "Classrooms");
         }
     }
 }

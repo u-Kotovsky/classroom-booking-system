@@ -66,7 +66,17 @@ namespace ClassroomBooking.Bookings.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-
+            migrationBuilder.Sql("""
+DROP TRIGGER IF EXISTS trg_Bookings_Delete_Guard;
+DROP TRIGGER IF EXISTS trg_Classrooms_Delete_Guard;
+DROP TRIGGER IF EXISTS trg_Users_Delete_Guard;
+DROP TRIGGER IF EXISTS trg_ScheduleSlots_Booking_Update;
+DROP TRIGGER IF EXISTS trg_ScheduleSlots_Booking_Insert;
+DROP TRIGGER IF EXISTS trg_ScheduleSlots_Classroom_Insert;
+DROP TRIGGER IF EXISTS trg_Bookings_Refs_Update;
+DROP TRIGGER IF EXISTS trg_Bookings_Classroom_Insert;
+DROP TRIGGER IF EXISTS trg_Bookings_User_Insert;
+""");
         }
     }
 }

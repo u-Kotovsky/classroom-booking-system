@@ -93,10 +93,10 @@ public class BookingConsistencyIntegrationTests
         await context.Bookings.ApproveBookingAsync(
             new ApproveBookingRequest(booking.Id, AdminId));
 
-        var wrongClassroomId = Guid.NewGuid();
-
+        var otherClassroomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40"); // А-205
         await context.ExecuteSqlAsync(
-            $"UPDATE ScheduleSlots SET ClassroomId = '{wrongClassroomId}' WHERE BookingId = '{booking.Id}'");
+    $"UPDATE Bookings SET ClassroomId = {IntegrationTestContext.DbGuid(otherClassroomId)} " +
+    $"WHERE Id = {IntegrationTestContext.DbGuid(booking.Id)}");
 
         var cancelled = await context.Bookings.CancelBookingAsync(
             booking.Id,

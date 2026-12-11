@@ -65,10 +65,16 @@ public class DomainLimitsIntegrationTests
         var booking = await context.Bookings.CreateBookingAsync(
             new CreateBookingRequest(StudentId, RoomId, start, start.AddHours(1), "Занятие"));
         await context.Bookings.ApproveBookingAsync(new ApproveBookingRequest(booking.Id, AdminId));
+        var pastStart = DateTime.UtcNow.AddHours(-3);
+        var pastEnd = DateTime.UtcNow.AddHours(-2);
         await context.ExecuteSqlAsync(
-            $"UPDATE ScheduleSlots SET StartTime = {IntegrationTestContext.DbTime(DateTime.UtcNow.AddHours(-3))}, " +
-            $"EndTime = {IntegrationTestContext.DbTime(DateTime.UtcNow.AddHours(-2))} " +
-            $"WHERE BookingId = '{booking.Id}' COLLATE NOCASE");
+            $"UPDATE Bookings SET StartTime = {IntegrationTestContext.DbTime(pastStart)}, " +
+            $"EndTime = {IntegrationTestContext.DbTime(pastEnd)} " +
+            $"WHERE Id = {IntegrationTestContext.DbGuid(booking.Id)}");
+        await context.ExecuteSqlAsync(
+            $"UPDATE ScheduleSlots SET StartTime = {IntegrationTestContext.DbTime(pastStart)}, " +
+            $"EndTime = {IntegrationTestContext.DbTime(pastEnd)} " +
+            $"WHERE BookingId = {IntegrationTestContext.DbGuid(booking.Id)}");
 
         var updated = await context.Classrooms.SetClassroomStatusAsync(RoomId, ClassroomStatuses.Maintenance);
         Assert.Equal(ClassroomStatuses.Maintenance, updated.Status);

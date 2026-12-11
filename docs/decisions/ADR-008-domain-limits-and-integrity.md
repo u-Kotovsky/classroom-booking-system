@@ -25,3 +25,9 @@
 
 ## Миграции
 `AddClassroomKeysAndUniqueIndex`, `AddReferentialIntegrity` (модуль Bookings, применяется последним).
+- `ScheduleSlots.ClassroomId` охраняется при UPDATE (`trg_ScheduleSlots_Classroom_Update`);
+- слот с `BookingId` обязан совпадать с заявкой по аудитории и интервалу
+  (`trg_ScheduleSlots_BookingMatch_Insert` / `_Update`), слоты блокировки исключены;
+- реализован `Down()` миграции `AddReferentialIntegrity`;
+- расхождение слота и заявки теперь возможно только при правке заявки вне
+  прикладного кода; такой случай по-прежнему устраняется сверкой при отмене.

@@ -131,6 +131,8 @@ await MigrateAsync<UsersDbContext>(app.Services);
 await MigrateAsync<ScheduleDbContext>(app.Services);
 await MigrateAsync<BookingsDbContext>(app.Services);
 
+await UpgradeClassroomDataAsync(app.Services);
+
 if (app.Environment.IsDevelopment())
 {
     await SeedDefaultPasswordsAsync(app.Services);
@@ -210,6 +212,56 @@ static async Task SeedAdminPasswordAsync(IServiceProvider services, IConfigurati
         admin.PasswordHash = hasher.HashPassword(admin, password);
         await context.SaveChangesAsync();
         logger.LogInformation("Первоначальный пароль администратора успешно установлен.");
+    }
+}
+
+static async Task UpgradeClassroomDataAsync(IServiceProvider services)
+{
+    var factory = services.GetRequiredService<IDbContextFactory<ClassroomsDbContext>>();
+    var logger = services.GetRequiredService<ILogger<Program>>();
+    await using var context = await factory.CreateDbContextAsync();
+    var classrooms = await context.Classrooms.ToListAsync();
+    var changed = false;
+
+    foreach (var classroom in classrooms)
+    {
+        var nameKey = ClassroomNameNormalizer.ToKey(classroom.Name);
+        var buildingKey = ClassroomNameNormalizer.ToKey(classroom.Building);
+        if (classroom.NameKey != nameKey || classroom.BuildingKey != buildingKey)
+        {
+            classroom.NameKey = nameKey;
+            classroom.BuildingKey = buildingKey;
+            changed = true;
+        }
+        if (classroom.Status == "Reserved")
+        {
+            classroom.Status = ClassroomStatuses.Available;
+            changed = true;
+            logger.LogWarning(
+                "Legacy classroom status converted: ClassroomId={ClassroomId} Reserved -> Available",
+                classroom.Id);
+        }
+    }
+
+    var duplicates = classrooms
+        .GroupBy(item => (item.BuildingKey, item.NameKey))
+        .Where(group => group.Count() > 1)
+        .Select(group => $"{group.Key.BuildingKey} / {group.Key.NameKey}")
+        .ToList();
+    if (duplicates.Count > 0)
+    {
+        var message =
+            "КРИТИЧЕСКАЯ ОШИБКА: каталог содержит дубли аудиторий (здание / название): " +
+            string.Join("; ", duplicates) +
+            ". Переименуйте или объедините дубли и перезапустите приложение.";
+        logger.LogError(message);
+        throw new InvalidOperationException(message);
+    }
+
+    if (changed)
+    {
+        await context.SaveChangesAsync();
+        logger.LogInformation("Classroom reference data upgraded.");
     }
 }
 

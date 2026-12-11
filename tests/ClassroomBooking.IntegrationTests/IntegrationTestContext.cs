@@ -10,6 +10,8 @@ using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging;
 
 namespace ClassroomBooking.IntegrationTests;
@@ -18,8 +20,10 @@ internal sealed class IntegrationTestContext : IDisposable
 {
     private readonly string _databasePath;
     private readonly IDbContextFactory<BookingsDbContext> _bookingsFactory;
+    private readonly IDbContextFactory<ScheduleDbContext> _scheduleFactory;
     public static string DbTime(DateTime value) =>
     $"'{ContractTime.ToUtc(value).ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture)}'";
+    public static string DbGuid(Guid value) => $"'{value.ToString().ToUpperInvariant()}'";
 
     public IntegrationTestContext()
     {
@@ -38,7 +42,7 @@ internal sealed class IntegrationTestContext : IDisposable
         _databasePath = Path.Combine(Path.GetTempPath(), $"cb-int-{Guid.NewGuid():N}.db");
         var connectionString = $"Data Source={_databasePath};Pooling=False";
 
-        var scheduleFactory = new TestDbContextFactory<ScheduleDbContext>(
+        _scheduleFactory = new TestDbContextFactory<ScheduleDbContext>(
             connectionString,
             "__EFMigrationsHistory_Schedule",
             options => new ScheduleDbContext(options));
@@ -59,7 +63,7 @@ internal sealed class IntegrationTestContext : IDisposable
             options => new BookingsDbContext(options));
 
         Schedule = new ScheduleService(
-            scheduleFactory,
+            _scheduleFactory,
             LoggerFactory.CreateLogger<ScheduleService>());
 
         Classrooms = new ClassroomService(
@@ -80,6 +84,36 @@ internal sealed class IntegrationTestContext : IDisposable
             Classrooms,
             Users,
             LoggerFactory.CreateLogger<BookingService>());
+    }
+
+
+    public async Task MigrateBookingsAsync(string? targetMigration)
+    {
+        await using var context = _bookingsFactory.CreateDbContext();
+        context.GetService<IMigrator>().Migrate(targetMigration);
+    }
+
+    public async Task MigrateScheduleAsync(string? targetMigration)
+    {
+        await using var context = _scheduleFactory.CreateDbContext();
+        context.GetService<IMigrator>().Migrate(targetMigration);
+    }
+
+    public async Task<IReadOnlyList<string>> GetTriggerNamesAsync()
+    {
+        await using var context = _bookingsFactory.CreateDbContext();
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_%' ORDER BY name;";
+        var names = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            names.Add(reader.GetString(0));
+        }
+        return names;
     }
 
     public ScheduleService Schedule { get; }

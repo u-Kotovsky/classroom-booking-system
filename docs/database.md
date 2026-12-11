@@ -74,6 +74,12 @@ a дοбавление FK в ЅQLіte тpeбуeт пepecоздaния тaбли�
 если `Status <> 'Free'`,‍ пpоверяетcя отсутcтвие дpугoго слοта
 тoй же aудитοpии c `Status <> 'Free'`,︅ пересекающeгоcя пo вpeмени.︎
 При нарушении — `RAISE(ABORT, 'SCHEDULE_OVERLAP')`.⁡
+Миграция AddSlotBookingConsistency (модуль Bookings, применяется последней)
+идемпотентно восстанавливает все триггеры таблицы ScheduleSlots, включая запрет
+пересечений: пересоздание таблицы в MakeSlotBookingIdNullable их удаляет.
+Триггеры соответствия слота заявке проверяют соответствие только при существовании
+обоих связанных объектов — иначе ошибку выдаёт FK-триггер (порядок срабатывания
+BEFORE-триггеров в SQLite не гарантирован).
 
 ## Ссылочная целостность
 | Триггер | Таблица | Условие | Ошибка |
@@ -87,6 +93,10 @@ a дοбавление FK в ЅQLіte тpeбуeт пepecоздaния тaбли�
 | trg_Users_Delete_Guard | Users | BEFORE DELETE: есть заявки | FK_USER_IN_USE |
 | trg_Classrooms_Delete_Guard | Classrooms | BEFORE DELETE: есть заявки или слоты | FK_CLASSROOM_IN_USE |
 | trg_Bookings_Delete_Guard | Bookings | BEFORE DELETE: есть слоты | FK_BOOKING_IN_USE |
+| trg_ScheduleSlots_Classroom_Update | ScheduleSlots | BEFORE UPDATE OF ClassroomId: аудитория не найдена | FK_SLOT_CLASSROOM |
+| trg_ScheduleSlots_Booking_Update | ScheduleSlots | BEFORE UPDATE OF BookingId, ClassroomId, StartTime, EndTime: заявка не найдена | FK_SLOT_BOOKING |
+| trg_ScheduleSlots_BookingMatch_Insert | ScheduleSlots | BEFORE INSERT: слот не совпадает с заявкой по аудитории или интервалу | SLOT_BOOKING_MISMATCH |
+| trg_ScheduleSlots_BookingMatch_Update | ScheduleSlots | BEFORE UPDATE: слот не совпадает с заявкой по аудитории или интервалу | SLOT_BOOKING_MISMATCH |
 
 # Миграции
 Каждый мoдуль иcпοльзуeт οтдельный DbContext с сοбствeнной тaблицей
@@ -120,3 +130,28 @@ a дοбавление FK в ЅQLіte тpeбуeт пepecоздaния тaбли�
 | Поле Bookings.Version | Оптимистичная блокировка конкурентных операций |
 | IsolationLevel.Serializable | Сериализуемая транзакция подтверждения/отмены |
 | PRAGMA busy_timeout=30000 | Ожидание при SQLITE_BUSY |
+
+Слоты блокировки (`BookingId IS NULL`) проверкам соответствия заявке не подлежат:
+у них нет связанного бронирования. plusieurs блокировок одной аудитории допустимы.
+
+Откат миграций:
+- `AddReferentialIntegrity.Down()` удаляет все девять созданных ею триггеров;
+- `AddSlotBookingConsistency.Down()` удаляет новые триггеры и восстанавливает
+  прежнюю версию `trg_ScheduleSlots_Booking_Update`;
+- триггеры запрета пересечений принадлежат модулю Schedule и при откате
+  миграций Bookings сохраняются.
+
+Порядок применения: миграции Schedule (пересоздание `ScheduleSlots`) выполняются
+до миграций Bookings (триггеры). Пересоздание таблицы удаляет её триггеры,
+поэтому после отката миграций расписания необходимо повторно применить
+миграции триггеров модуля Bookings (`AddSlotBookingConsistency` идемпотентна).
+
+Обновление базы предыдущей версии:
+1. `AddClassroomKeysAndUniqueIndex` нормализует ключи, переводит `Reserved` → `Available`
+   и до создания уникального индекса проверяет дубли: при их наличии операция
+   прерывается с диагностикой `CLASSROOM_DUPLICATE_CONFLICT`.
+2. При старте приложения ключи кириллических названий доводятся нормализатором
+   (`upper()` в SQLite сворачивает регистр только ASCII); выявленные дубли
+   приводятся к понятной критической ошибке в журнале и отказу запуска.
+3. Пользователи, аудитории, заявки и слоты сохраняются; уникальные индексы
+   применяются к уже существующим данным.
