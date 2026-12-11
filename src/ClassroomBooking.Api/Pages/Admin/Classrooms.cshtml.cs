@@ -57,8 +57,44 @@ public class ClassroomsModel : PageModel
         Types = Classrooms.Select(c => c.Type).Distinct().OrderBy(t => t).ToList();
     }
 
+    public string EditValue(Guid classroomId, string key, string fallback) =>
+    EditId == classroomId && ModelState[key]?.AttemptedValue is string attempted ? attempted : fallback;
+
+
+    private void ValidateEdit()
+    {
+        if (EditId == Guid.Empty)
+        {
+            ModelState.AddModelError(nameof(EditId), "Не указана аудитория для изменения.");
+        }
+        if (string.IsNullOrWhiteSpace(EditName) || EditName.Trim().Length > 64)
+        {
+            ModelState.AddModelError(nameof(EditName), "Название должно быть от 1 до 64 символов.");
+        }
+        if (string.IsNullOrWhiteSpace(EditBuilding) || EditBuilding.Trim().Length > 64)
+        {
+            ModelState.AddModelError(nameof(EditBuilding), "Здание должно быть от 1 до 64 символов.");
+        }
+        if (EditCapacity <= 0 || EditCapacity > 10000)
+        {
+            ModelState.AddModelError(nameof(EditCapacity), "Вместимость должна быть от 1 до 10000.");
+        }
+        if (string.IsNullOrWhiteSpace(EditType) || EditType.Trim().Length > 64)
+        {
+            ModelState.AddModelError(nameof(EditType), "Тип должен быть от 1 до 64 символов.");
+        }
+        if (EditEquipment is not null && EditEquipment.Trim().Length > 512)
+        {
+            ModelState.AddModelError(nameof(EditEquipment), "Описание оборудования не должно превышать 512 символов.");
+        }
+    }
+
     public async Task<IActionResult> OnPostCreateAsync(CancellationToken cancellationToken)
     {
+        foreach (var key in ModelState.Keys.Where(k => k.StartsWith("Edit", StringComparison.Ordinal)).ToList())
+        {
+            ModelState.Remove(key);
+        }
         if (!ModelState.IsValid)
         {
             await OnGetAsync(cancellationToken);
@@ -72,7 +108,9 @@ public class ClassroomsModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
+            ModelState.AddModelError(string.Empty, ErrorMessages.GetUserMessage(exception.ErrorCode));
+            await OnGetAsync(cancellationToken);
+            return Page();
         }
         return RedirectToPage();
     }
@@ -87,12 +125,25 @@ public class ClassroomsModel : PageModel
         catch (ContractOperationException exception)
         {
             TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
+
         }
         return RedirectToPage();
     }
 
+
     public async Task<IActionResult> OnPostUpdateAsync(CancellationToken cancellationToken)
     {
+        // Поля формы создания не участвуют в этом обработчике.
+        foreach (var key in ModelState.Keys.Where(k => !k.StartsWith("Edit", StringComparison.Ordinal)).ToList())
+        {
+            ModelState.Remove(key);
+        }
+        ValidateEdit();
+        if (!ModelState.IsValid)
+        {
+            await OnGetAsync(cancellationToken);
+            return Page();
+        }
         try
         {
             await _classroomService.UpdateClassroomAsync(
@@ -103,7 +154,9 @@ public class ClassroomsModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
+            ModelState.AddModelError(string.Empty, ErrorMessages.GetUserMessage(exception.ErrorCode));
+            await OnGetAsync(cancellationToken);
+            return Page();
         }
         return RedirectToPage();
     }

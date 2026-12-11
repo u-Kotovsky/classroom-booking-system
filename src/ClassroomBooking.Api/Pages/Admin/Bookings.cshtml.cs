@@ -48,8 +48,10 @@ public class BookingsModel : PageModel
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        var allBookings = await _bookingService.GetAllBookingsAsync(cancellationToken);
+        PageSize = Math.Clamp(PageSize, 1, 100);
+        CurrentPage = Math.Max(1, CurrentPage);
 
+        var allBookings = await _bookingService.GetAllBookingsAsync(cancellationToken);
         var filtered = allBookings.AsEnumerable();
         if (!string.IsNullOrEmpty(FilterStatus))
         {
@@ -61,19 +63,18 @@ public class BookingsModel : PageModel
         }
         if (FilterFrom.HasValue)
         {
-            var fromUtc = ContractTime.ToUtc(FilterFrom.Value);
+            var fromUtc = _orgTime.ToUtc(FilterFrom.Value.Date);
             filtered = filtered.Where(b => b.EndTime > fromUtc);
         }
         if (FilterTo.HasValue)
         {
-            var toUtc = ContractTime.ToUtc(FilterTo.Value.Date.AddDays(1));
+            var toUtc = _orgTime.ToUtc(FilterTo.Value.Date.AddDays(1));
             filtered = filtered.Where(b => b.StartTime < toUtc);
         }
-
         var list = filtered.ToList();
         TotalCount = list.Count;
+        CurrentPage = Math.Min(CurrentPage, Math.Max(1, TotalPages));
         Bookings = list.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList();
-
         AllClassrooms = await _classroomService.GetClassroomsAsync(null, cancellationToken);
         _classroomNames = AllClassrooms.ToDictionary(r => r.Id, r => r.Name);
         var users = await _userService.GetUsersAsync(cancellationToken);

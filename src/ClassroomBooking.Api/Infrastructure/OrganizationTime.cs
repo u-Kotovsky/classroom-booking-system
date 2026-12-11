@@ -25,18 +25,15 @@ public sealed class OrganizationTime
         return TimeZoneInfo.ConvertTimeFromUtc(kind, _timeZone);
     }
 
-    public DateTime ToUtc(DateTime orgLocal)
+    public DateTime ToUtc(DateTime orgLocal) => orgLocal.Kind switch
     {
-        var kind = orgLocal.Kind == DateTimeKind.Unspecified ? orgLocal : orgLocal.ToUniversalTime();
-        if (orgLocal.Kind == DateTimeKind.Unspecified)
-        {
-            return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(orgLocal, DateTimeKind.Unspecified), _timeZone);
-        }
-        return orgLocal.ToUniversalTime();
-    }
+        DateTimeKind.Utc => orgLocal,
+        DateTimeKind.Local => orgLocal.ToUniversalTime(),
+        _ => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(orgLocal, DateTimeKind.Unspecified), _timeZone)
+    };
+
+    public DateOnly ToOrgDate(DateTime utc) => DateOnly.FromDateTime(ToOrg(utc));
 
     public string Format(DateTime utc) => ToOrg(utc).ToString("dd.MM.yyyy HH:mm");
-    public string FormatForInput(DateTime utc) => ToOrg(utc).ToString("yyyy-MM-ddTHH:mm");
-    public string FormatDate(DateTime utc) => ToOrg(utc).ToString("dd.MM.yyyy");
     public string FormatTime(DateTime utc) => ToOrg(utc).ToString("HH:mm");
 }

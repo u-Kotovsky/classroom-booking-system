@@ -1,0 +1,61 @@
+@page
+@model ClassroomBooking.Api.Pages.Admin.BlocksModel
+@{
+    ViewData["Title"] = "Блокировка интервалов";
+}
+<h1>Блокировка интервалов</h1>
+<h2>Заблокировать интервал</h2>
+<form method="post" asp-page-handler="Block">
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="form-row">
+        <div class="form-group">
+            <label>Аудитория</label>
+            <select asp-for="BlockClassroomId" required>
+                <option value="">— выберите —</option>
+                @foreach (var room in Model.Classrooms)
+                {
+                    <option value="@room.Id">@room.Name (@room.Building)</option>
+                }
+            </select>
+            <span asp-validation-for="BlockClassroomId" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Начало (местное время)</label>
+            <input type="datetime-local" asp-for="BlockStartTime" asp-format="{0:yyyy-MM-ddTHH:mm}" required />
+            <span asp-validation-for="BlockStartTime" class="field-validation-error"></span>
+        </div>
+        <div class="form-group">
+            <label>Конец (местное время)</label>
+            <input type="datetime-local" asp-for="BlockEndTime" asp-format="{0:yyyy-MM-ddTHH:mm}" required />
+            <span asp-validation-for="BlockEndTime" class="field-validation-error"></span>
+        </div>
+    </div>
+    <button type="submit">Заблокировать</button>
+</form>
+<h2>Заблокированные интервалы</h2>
+@if (Model.BlockedSlots.Count == 0)
+{
+    <div class="empty-state">Заблокированных интервалов нет.</div>
+}
+else
+{
+    <table>
+        <tr><th>Аудитория</th><th>Начало</th><th>Конец</th><th></th></tr>
+        @foreach (var slot in Model.BlockedSlots)
+        {
+            <tr>
+                <td>@Model.ClassroomName(slot.ClassroomId)</td>
+                <td>@Model.FormatTime(slot.StartTime)</td>
+                <td>@Model.FormatTime(slot.EndTime)</td>
+                <td>
+                    <form method="post" asp-page-handler="Unblock" class="inline"
+                          data-confirm="Снять блокировку интервала?">
+                        <input type="hidden" name="classroomId" value="@slot.ClassroomId" />
+                        <input type="hidden" name="slotId" value="@slot.Id" />
+                        <button type="submit" class="secondary">Разблокировать</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </table>
+}

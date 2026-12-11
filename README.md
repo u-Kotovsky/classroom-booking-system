@@ -155,6 +155,7 @@ dotnet test
 | Мои заявки | `/MyBookings` | вход |
 | Заявки (подтверждение/отклонение/отмена) | `/Admin/Bookings` | Admin |
 | Управление аудиториями | `/Admin/Classrooms` | Admin |
+| Блокировка интервалов | `/Admin/Blocks` | Admin |
 | Пользователи | `/Admin/Users` | Admin |
 | Вход / выход | `/Account/Login`, `/Account/Logout` | все |
 | Смена пароля | `/Account/ChangePassword` | вход |

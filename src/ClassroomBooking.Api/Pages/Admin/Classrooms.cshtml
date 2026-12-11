@@ -45,11 +45,11 @@ else
                 <td>
                     <form method="post" asp-page-handler="Update" class="inline">
                         <input type="hidden" name="EditId" value="@room.Id" />
-                        <input name="EditName" value="@room.Name" maxlength="64" size="8" required />
-                        <input name="EditBuilding" value="@room.Building" maxlength="64" size="8" required />
-                        <input name="EditCapacity" type="number" min="1" value="@room.Capacity" style="width:60px;" required />
-                        <input name="EditType" value="@room.Type" maxlength="64" size="10" required />
-                        <input name="EditEquipment" value="@room.Equipment" maxlength="512" size="10" placeholder="Оборудование" />
+                        <input name="EditName" value="@(Model.EditValue(room.Id, "EditName", room.Name))" maxlength="64" size="8" required />
+                        <input name="EditBuilding" value="@(Model.EditValue(room.Id, "EditBuilding", room.Building))" maxlength="64" size="8" required />
+                        <input name="EditCapacity" type="number" min="1" value="@(Model.EditValue(room.Id, "EditCapacity", room.Capacity.ToString()))" style="width:60px;" required />
+                        <input name="EditType" value="@(Model.EditValue(room.Id, "EditType", room.Type))" maxlength="64" size="10" required />
+                        <input name="EditEquipment" value="@(Model.EditValue(room.Id, "EditEquipment", room.Equipment))" maxlength="512" size="10" placeholder="Оборудование" />
                         <button type="submit" class="secondary">Изменить</button>
                     </form>
                 </td>

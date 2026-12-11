@@ -120,20 +120,27 @@ dotnet test
 
 ### 15.5. Проверки этапа разработки приложения
 
-Модульные тесты (`ClassroomBooking.UnitTests`, 23):
-
+Модульные тесты (`ClassroomBooking.UnitTests`, 30):
 - `ScheduleServiceTests` — 4; `ClassroomServiceTests` — 7;
-- `UserServiceTests` — 10; `ContractTimeTests` — 3.
+- `UserServiceTests` — 10; `ContractTimeTests` — 3; `OrganizationTimeTests` — 6.
 
-Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 56):
-
+Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 85):
 - `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
 - `BookingConsistencyIntegrationTests` — 12; `BookingConcurrencyIntegrationTests` — 5;
 - `ApiHttpTests` — 15; `CookieAuthHttpTests` — 6;
 - `ClassroomSearchIntegrationTests` — 4; `ScheduleBlockIntegrationTests` — 4;
-- `DomainLimitsIntegrationTests` — 8.
+- `DomainLimitsIntegrationTests` — 8; `WebUiTests` — 15.
 
-Итог: 94 автоматических тестов.
+Итог: 115 автоматических тестов.
+
+Веб-интерфейс (`WebUiTests`):
+- поиск свободных аудиторий с местным временем организации и валидацией интервала;
+- блокировка/разблокировка через `/Admin/Blocks`, отображение блокировок в расписании;
+- однократное преобразование часового пояса в форме бронирования;
+- сохранение введённых данных при ошибках бизнес-логики;
+- хронологическая сортировка дней расписания;
+- фильтрация заявок администратора в часовом поясе организации;
+- безопасная обработка некорректной пагинации и полуоткрытых фильтров.
 
 ### 15.6. Проверки поиска свободных аудиторий и блокировок
 

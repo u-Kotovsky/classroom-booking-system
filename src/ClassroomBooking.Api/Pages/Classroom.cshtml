@@ -3,7 +3,6 @@
 @{
     ViewData["Title"] = Model.Classroom.Name;
 }
-
 <h1>@Model.Classroom.Name (@Model.Classroom.Building)</h1>
 <p>
     Тип: @Model.Classroom.Type. Вместимость: @Model.Classroom.Capacity.
@@ -13,9 +12,7 @@
 {
     <p>Оборудование: @Model.Classroom.Equipment</p>
 }
-
 <h2>Расписание занятости</h2>
-
 <form method="get" class="filter-bar">
     <div class="form-group">
         <label>С даты</label>
@@ -28,7 +25,10 @@
     <button type="submit">Показать</button>
     <a asp-page="/Classroom" asp-route-id="@Model.Classroom.Id" style="align-self:flex-end;padding:6px;">Сбросить</a>
 </form>
-
+@if (Model.ScheduleFilterError is not null)
+{
+    <div class="alert alert-error">@Model.ScheduleFilterError</div>
+}
 @if (!Model.Slots.Any())
 {
     <div class="empty-state">Нет записей расписания за выбранный период.</div>
@@ -38,7 +38,7 @@ else
     @foreach (var dayGroup in Model.SlotsByDay.OrderBy(g => g.Key))
     {
         <div class="schedule-day">
-            <div class="schedule-day-header">@dayGroup.Key</div>
+            <div class="schedule-day-header">@Model.FormatDay(dayGroup.Key)</div>
             <table>
                 <tr><th>Начало</th><th>Конец</th><th>Статус</th></tr>
                 @foreach (var slot in dayGroup.OrderBy(s => s.StartTime))
@@ -53,7 +53,6 @@ else
         </div>
     }
 }
-
 @if (Model.CanBook)
 {
     @if (User.Identity?.IsAuthenticated == true)
@@ -64,14 +63,12 @@ else
             <div class="form-row">
                 <div class="form-group">
                     <label>Начало (местное время)</label>
-                    <input type="datetime-local" asp-for="StartTime"
-                           value="@Model.FormatForInput(Model.StartTime)" required />
+                    <input type="datetime-local" asp-for="StartTime" asp-format="{0:yyyy-MM-ddTHH:mm}" required />
                     <span asp-validation-for="StartTime" class="field-validation-error"></span>
                 </div>
                 <div class="form-group">
                     <label>Конец (местное время)</label>
-                    <input type="datetime-local" asp-for="EndTime"
-                           value="@Model.FormatForInput(Model.EndTime)" required />
+                    <input type="datetime-local" asp-for="EndTime" asp-format="{0:yyyy-MM-ddTHH:mm}" required />
                     <span asp-validation-for="EndTime" class="field-validation-error"></span>
                 </div>
             </div>

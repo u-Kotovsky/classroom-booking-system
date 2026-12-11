@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ClassroomBooking.IntegrationTests;
 
-internal sealed class ApiTestFactory : WebApplicationFactory<Program>
+public sealed class ApiTestFactory : WebApplicationFactory<Program>
 {
     private readonly bool _useTestAuth;
     private readonly string _databasePath;

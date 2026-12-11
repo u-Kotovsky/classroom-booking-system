@@ -57,7 +57,9 @@ public class UsersModel : PageModel
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
+            ModelState.AddModelError(string.Empty, ErrorMessages.GetUserMessage(exception.ErrorCode));
+            await OnGetAsync(cancellationToken);
+            return Page();
         }
         return RedirectToPage();
     }

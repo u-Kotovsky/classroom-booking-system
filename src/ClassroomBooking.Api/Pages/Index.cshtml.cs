@@ -27,6 +27,7 @@ public class IndexModel : PageModel
     public IReadOnlyList<ClassroomDto> Classrooms { get; private set; } = [];
     public IReadOnlyList<string> Buildings { get; private set; } = [];
     public IReadOnlyList<string> Types { get; private set; } = [];
+    public string? SearchError { get; private set; }
     public string TimeZoneName => _orgTime.DisplayName;
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
@@ -35,14 +36,33 @@ public class IndexModel : PageModel
         Buildings = allClassrooms.Select(c => c.Building).Distinct().OrderBy(b => b).ToList();
         Types = allClassrooms.Select(c => c.Type).Distinct().OrderBy(t => t).ToList();
 
+        DateTime? startUtc = null;
+        DateTime? endUtc = null;
+        if (StartTime.HasValue != EndTime.HasValue)
+        {
+            SearchError = "Укажите обе границы интервала: начало и окончание.";
+        }
+        else if (StartTime.HasValue && EndTime.HasValue)
+        {
+            if (EndTime.Value <= StartTime.Value)
+            {
+                SearchError = "Время окончания должно быть позже времени начала.";
+            }
+            else
+            {
+                startUtc = _orgTime.ToUtc(StartTime.Value);
+                endUtc = _orgTime.ToUtc(EndTime.Value);
+            }
+        }
+
         var filter = new ClassroomFilter(
             Building,
             Type,
             MinCapacity,
             Status,
             Equipment,
-            StartTime,
-            EndTime);
+            startUtc,
+            endUtc);
         Classrooms = await _classroomService.GetClassroomsAsync(filter, cancellationToken);
     }
 }

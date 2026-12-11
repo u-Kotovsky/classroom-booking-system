@@ -27,9 +27,10 @@ public class ClassroomModel : PageModel
 
     public ClassroomDto Classroom { get; private set; } = default!;
     public IReadOnlyList<ScheduleSlotDto> Slots { get; private set; } = [];
-    public ILookup<string, ScheduleSlotDto> SlotsByDay { get; private set; } =
-        Enumerable.Empty<ScheduleSlotDto>().ToLookup(s => s.StartTime.ToString("dd.MM.yyyy"));
+    public ILookup<DateOnly, ScheduleSlotDto> SlotsByDay { get; private set; } =
+        Enumerable.Empty<ScheduleSlotDto>().ToLookup(s => DateOnly.MinValue);
     public bool CanBook { get; private set; }
+    public string? ScheduleFilterError { get; private set; }
 
     [BindProperty]
     [Required(ErrorMessage = "Укажите время начала.")]
@@ -48,8 +49,7 @@ public class ClassroomModel : PageModel
     [BindProperty(SupportsGet = true)] public DateTime? ScheduleTo { get; set; }
 
     public string FormatSlotTime(DateTime utc) => _orgTime.FormatTime(utc);
-    public string FormatSlotDate(DateTime utc) => _orgTime.FormatDate(utc);
-    public string FormatForInput(DateTime utc) => _orgTime.FormatForInput(utc);
+    public string FormatDay(DateOnly day) => day.ToString("dd.MM.yyyy");
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -60,13 +60,7 @@ public class ClassroomModel : PageModel
         }
         Classroom = classroom;
         CanBook = classroom.Status == ClassroomStatuses.Available;
-
-        var from = ScheduleFrom.HasValue ? ContractTime.ToUtc(ScheduleFrom.Value) : (DateTime?)null;
-        var to = ScheduleTo.HasValue ? ContractTime.ToUtc(ScheduleTo.Value.Date.AddDays(1)) : (DateTime?)null;
-
-        Slots = await _scheduleQueryService.GetClassroomSlotsAsync(id, from, to, cancellationToken);
-        SlotsByDay = Slots.ToLookup(s => _orgTime.FormatDate(s.StartTime));
-
+        await LoadScheduleAsync(id, cancellationToken);
         StartTime = _orgTime.ToOrg(DateTime.UtcNow.AddHours(1));
         EndTime = _orgTime.ToOrg(DateTime.UtcNow.AddHours(2));
         return Page();
@@ -81,51 +75,67 @@ public class ClassroomModel : PageModel
         }
         Classroom = classroom;
         CanBook = classroom.Status == ClassroomStatuses.Available;
-
         if (User.Identity?.IsAuthenticated != true)
         {
             return Challenge();
         }
-
         if (!CanBook)
         {
             TempData["ErrorMessage"] = "Аудитория недоступна для бронирования.";
             return RedirectToPage(new { id });
         }
-
         if (!ModelState.IsValid)
         {
             await LoadScheduleAsync(id, cancellationToken);
             return Page();
         }
-
         if (EndTime <= StartTime)
         {
             ModelState.AddModelError(string.Empty, "Время окончания должно быть позже времени начала.");
             await LoadScheduleAsync(id, cancellationToken);
             return Page();
         }
-
         try
         {
             var startUtc = _orgTime.ToUtc(StartTime);
             var endUtc = _orgTime.ToUtc(EndTime);
             var request = new CreateBookingRequest(User.GetUserId(), id, startUtc, endUtc, Purpose);
-            var booking = await _bookingService.CreateBookingAsync(request, cancellationToken);
-            TempData["SuccessMessage"] = $"Заявка создана и ожидает подтверждения администратора.";
+            await _bookingService.CreateBookingAsync(request, cancellationToken);
+            TempData["SuccessMessage"] = "Заявка создана и ожидает подтверждения администратора.";
         }
         catch (ContractOperationException exception)
         {
-            TempData["ErrorMessage"] = ErrorMessages.GetUserMessage(exception.ErrorCode);
+            ModelState.AddModelError(string.Empty, ErrorMessages.GetUserMessage(exception.ErrorCode));
+            await LoadScheduleAsync(id, cancellationToken);
+            return Page();
         }
         return RedirectToPage("/Classroom", new { id });
     }
 
     private async Task LoadScheduleAsync(Guid id, CancellationToken cancellationToken)
     {
-        var from = ScheduleFrom.HasValue ? ContractTime.ToUtc(ScheduleFrom.Value) : (DateTime?)null;
-        var to = ScheduleTo.HasValue ? ContractTime.ToUtc(ScheduleTo.Value.Date.AddDays(1)) : (DateTime?)null;
+        ScheduleFilterError = null;
+        DateTime? from = null;
+        DateTime? to = null;
+        if (ScheduleFrom.HasValue != ScheduleTo.HasValue)
+        {
+            ScheduleFilterError = "Укажите обе даты периода расписания или очистите обе.";
+        }
+        else if (ScheduleFrom.HasValue && ScheduleTo.HasValue)
+        {
+            var fromLocal = ScheduleFrom.Value.Date;
+            var toLocalExclusive = ScheduleTo.Value.Date.AddDays(1);
+            if (toLocalExclusive <= fromLocal)
+            {
+                ScheduleFilterError = "Дата окончания периода должна быть не раньше даты начала.";
+            }
+            else
+            {
+                from = _orgTime.ToUtc(fromLocal);
+                to = _orgTime.ToUtc(toLocalExclusive);
+            }
+        }
         Slots = await _scheduleQueryService.GetClassroomSlotsAsync(id, from, to, cancellationToken);
-        SlotsByDay = Slots.ToLookup(s => _orgTime.FormatDate(s.StartTime));
+        SlotsByDay = Slots.ToLookup(slot => _orgTime.ToOrgDate(slot.StartTime));
     }
 }

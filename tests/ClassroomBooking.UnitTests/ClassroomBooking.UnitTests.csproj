@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.4" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.4" />
@@ -21,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\ClassroomBooking.Api\ClassroomBooking.Api.csproj" />
     <ProjectReference Include="..\..\src\ClassroomBooking.Contracts\ClassroomBooking.Contracts.csproj" />
     <ProjectReference Include="..\..\src\ClassroomBooking.Schedule\ClassroomBooking.Schedule.csproj" />
     <ProjectReference Include="..\..\src\ClassroomBooking.Classrooms\ClassroomBooking.Classrooms.csproj" />

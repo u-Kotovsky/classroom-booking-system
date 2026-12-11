@@ -45,9 +45,23 @@
         <label>Оборудование</label>
         <input name="Equipment" value="@Model.Equipment" placeholder="Напр. HDMI" />
     </div>
+    <div class="form-group">
+        <label>Начало (местное время)</label>
+        <input name="StartTime" type="datetime-local"
+               value="@(Model.StartTime?.ToString("yyyy-MM-ddTHH:mm"))" />
+    </div>
+    <div class="form-group">
+        <label>Конец (местное время)</label>
+        <input name="EndTime" type="datetime-local"
+               value="@(Model.EndTime?.ToString("yyyy-MM-ddTHH:mm"))" />
+    </div>
     <button type="submit">Применить фильтры</button>
-</form>
 
+</form>
+@if (Model.SearchError is not null)
+{
+    <div class="alert alert-error">@Model.SearchError</div>
+}
 @if (Model.Classrooms.Count == 0)
 {
     <div class="empty-state">Аудитории не найдены. Измените параметры фильтра.</div>
