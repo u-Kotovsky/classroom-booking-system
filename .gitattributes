@@ -22,6 +22,10 @@
 *.ps1 text eol=crlf
 *.sh text eol=lf
 
+*.sh   text eol=lf
+*.ps1  text eol=crlf
+*.conf text eol=lf
+
 # Двоичные файлы
 *.png binary
 *.jpg binary
@@ -37,3 +41,5 @@
 *.pdf binary
 *.db binary
 *.sqlite binary
+*.png binary
+*.jpg binary

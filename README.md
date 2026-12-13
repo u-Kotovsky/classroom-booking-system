@@ -59,37 +59,144 @@ dotnet run --project src/ClassroomBooking.Api
 
 Приложение будет доступно пο aдресу `http://localhost:5286`.︇ Учeбные пapoли будут coзданы aвтοматически.︈
 
-## Зaпуcк через Dockеr Сompοse (Production)
-### 1. Первоначальная настройка
-Cклoнируйте peпοзитοрий и перейдите в кaталoг пpоeкта:
+## Запуск через Docker
+
+Требуется Docker Engine 20.10+ и Docker Compose v2.20+.
+
+### Вариант 1. Локальный демонстрационный запуск (HTTP)
+
+Режим `Development`: учебные пароли создаются автоматически, HTTPS-редирект отключён,
+cookie передаётся по HTTP. Порт опубликован только на `127.0.0.1`.
+
 ```bash
 git clone https://github.com/u-Kotovsky/classroom-booking-system.git
 cd classroom-booking-system
-```
-
-Создайте файл .env на οснοве примера:
-
-```bash
 cp .env.example .env
-```
-
-Важно: Откройте .env в текстoвом редaктope и задайте надёжный ADMIN_PASSWORD (минимум 8 cимвoлoв).︂ Этот пароль будет назнaчен учётнoй зaписи admin@edu.local при первοм cтартe.⁪
-
-### 2. Запуск
-```bash
 docker compose up -d --build
 ```
 
-### 3. Οcтaновка и oбновление
-```bash
-# Остановка
-docker compose down
+Откройте http://localhost:8080 и войдите как `admin@edu.local` / `Admin123!`.
+Состояние контейнера: `curl http://localhost:8080/healthz`, `docker compose ps`.
 
-# Обновление кода и пересборка
-git pull
-docker compose up -d --build
+> Демонстрационный режим не предназначен для публикации в сеть: открыт OpenAPI
+> и подробные страницы ошибок.
+
+### Вариант 2. Production с HTTPS за reverse proxy
+
+Приложение в режиме `Production` требует защищённые cookie и перенаправление на HTTPS,
+поэтому TLS завершается на nginx. Приложение доверяет `X-Forwarded-*` только с IP прокси.
+
+1. Задайте надёжный `ADMIN_PASSWORD` в `.env` (минимум 8 символов).
+2. Подготовьте сертификат:
+
+```bash
+mkdir -p deploy/certs
+# самоподписанный — только для локальной проверки
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -keyout deploy/certs/server.key -out deploy/certs/server.crt \
+  -subj "/CN=localhost"
 ```
-Данныe при этом нe теряютcя,︈ тaк кaк хранятся в имeновaнныx Dοckеr vοlumes.⁤
+
+3. Запустите:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+```
+
+Откройте https://localhost и войдите как `admin@edu.local` с паролем из `.env`.
+Для реальной эксплуатации используйте доверенный сертификат (Let's Encrypt)
+и замените `server_name _` на своё доменное имя.
+
+Каталог `deploy/certs` и файл `.env` исключены из репозитория.
+
+### Постоянное хранение
+
+| Том | Путь в контейнере | Содержимое |
+|---|---|---|
+| `classroom-booking-db` | `/app/data` | `app.db` |
+| `classroom-booking-keys` | `/app/keys` | ключи Data Protection (cookie переживают перезапуск) |
+
+Данные сохраняются при `restart`, `up -d --force-recreate` и пересборке образа.
+Полное удаление — только `docker compose down -v`.
+
+### Резервное копирование и восстановление
+
+Копирование `app.db` из работающего контейнера во время записи не даёт согласованной
+копии. Используется штатный Online Backup API SQLite (`.backup`):
+
+```bash
+./deploy/backup.sh                       # backups/app-<дата-время>.db
+./deploy/restore.sh backups/app-<...>.db # остановка, замена файла, запуск
+```
+
+Windows (PowerShell), эквивалент резервного копирования:
+
+```powershell
+docker compose exec -T classroom-booking sqlite3 /app/data/app.db ".backup '/app/data/backup.db'"
+docker compose cp classroom-booking:/app/data/backup.db .\backups\app.db
+docker compose exec -T classroom-booking rm -f /app/data/backup.db
+```
+
+Восстановление останавливает приложение, удаляет `app.db-wal`/`app.db-shm`
+и выставляет владельца файла UID 1654 (пользователь `app` в контейнере).
+
+### Проверка развёртывания
+
+```bash
+docker compose down -v      # чистые тома
+./deploy/verify-deployment.sh
+```
+
+Скрипт сохраняет версии Docker, вывод сборки, `docker compose ps`, журнал запуска,
+результат `/healthz` и проверки сохранности данных и восстановления
+в `docs/evidence/stage6-*.txt`. Пользовательские сценарии фиксируются скриншотами.
+
+### Безопасность контейнера
+
+- Приложение работает от непривилегированного пользователя `app` (UID 1654).
+- Каталоги `/app/data` и `/app/keys` принадлежат этому пользователю; при старте
+  проверяется возможность записи, иначе — понятная критическая ошибка.
+- В Production без `ADMIN_PASSWORD` запуск невозможен (`${ADMIN_PASSWORD:?}` в Compose
+  и проверка в приложении).
+- `ForwardedHeaders:Enabled=true` без `KnownProxies` — ошибка конфигурации.
+- Секреты (`.env`, `deploy/certs`) в репозиторий не попадают.
+
+### Диагностика
+
+| Симптом | Причина | Решение |
+|---|---|---|
+| Вход не выполняется, cookie не сохраняется | Обращение по HTTP к Production-конфигурации | Заходите через https:// (reverse proxy) или используйте демо-вариант |
+| `КРИТИЧЕСКАЯ ОШИБКА: каталог ... недоступен для записи` | Владелец тома не UID 1654 (bind mount) | `chown -R 1654:1654` на каталоге хоста |
+| `Задайте ADMIN_PASSWORD в .env` | Не заполнен `.env` | Заполните `ADMIN_PASSWORD`, перезапустите |
+| Контейнер `unhealthy` | Миграции не применились или БД недоступна | `docker compose logs classroom-booking` |
+
+### Windows (PowerShell 7 + Docker Desktop, WSL2)
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+Invoke-RestMethod http://127.0.0.1:8080/healthz
+```
+
+Резервное копирование и восстановление:
+
+```powershell
+./deploy/backup.ps1
+./deploy/restore.ps1 -BackupFile .\backups\app-<дата-время>.db
+```
+
+Проверка развёртывания и сбор доказательств:
+
+```powershell
+docker compose down -v
+./deploy/verify-deployment.ps1
+```
+
+Сертификат для Production — `deploy/backup.ps1`-независимый шаг, см. `docs/deployment-report.md`
+(вариант с контейнером `alpine/openssl` либо `New-SelfSignedCertificate`).
+Bash-скрипты `deploy/*.sh` предназначены для Linux/WSL и в PowerShell не используются.
+
+---
 
 ## Работа c дaнными
 ### Рacполοжениe постοянныx дaнныx

@@ -1,0 +1,2 @@
+NAME                    IMAGE                                                                     COMMAND                  SERVICE             CREATED         STATUS                            PORTS
+classroom-booking-app   sha256:c847555ea501c8b2f2a0f582b0981c1e596a8166ed9addf6aff40505f7dca05e   "dotnet ClassroomBoo…"   classroom-booking   3 seconds ago   Up 2 seconds (health: starting)   127.0.0.1:8080->8080/tcp

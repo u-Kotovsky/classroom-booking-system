@@ -1,3 +1,4 @@
+using System.Net;
 using System.Threading.RateLimiting;
 using ClassroomBooking.Api.Infrastructure;
 using ClassroomBooking.Bookings;
@@ -11,13 +12,39 @@ using ClassroomBooking.Users;
 using ClassroomBooking.Users.Data;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddLogging();
+var forwardedEnabled = builder.Configuration.GetValue<bool>("ForwardedHeaders:Enabled");
+if (forwardedEnabled)
+{
+    var proxyValues = (builder.Configuration["ForwardedHeaders:KnownProxies"] ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    if (proxyValues.Length == 0)
+    {
+        throw new InvalidOperationException(
+            "КРИТИЧЕСКАЯ ОШИБКА: ForwardedHeaders:Enabled=true требует ForwardedHeaders:KnownProxies " +
+            "(IP-адрес reverse proxy). Иначе заголовки X-Forwarded-* не проверяются.");
+    }
+    var trustedProxies = proxyValues.Select(IPAddress.Parse).ToArray();
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownProxies.Clear();
+        options.KnownNetworks.Clear();
+        foreach (var proxy in trustedProxies)
+        {
+            options.KnownProxies.Add(proxy);
+        }
+    });
+}
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<ContractOperationExceptionFilter>();
@@ -112,10 +139,15 @@ builder.Services.AddSingleton<IAuthService>(sp => sp.GetRequiredService<UserServ
 builder.Services.AddSingleton<IBookingService, BookingService>();
 
 
-
 var app = builder.Build();
 
+if (forwardedEnabled)
+{
+    app.UseForwardedHeaders();
+}
+
 app.UseMiddleware<CorrelationIdMiddleware>();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
@@ -125,6 +157,12 @@ if (!app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+
+EnsureWritableDirectory(keysPath, "ключей Data Protection");
+var databaseDirectory = Path.GetDirectoryName(
+    Path.GetFullPath(new SqliteConnectionStringBuilder(connectionString).DataSource))
+    ?? app.Environment.ContentRootPath;
+EnsureWritableDirectory(databaseDirectory, "базы данных");
 
 await MigrateAsync<ClassroomsDbContext>(app.Services);
 await MigrateAsync<UsersDbContext>(app.Services);
@@ -148,6 +186,15 @@ if (app.Environment.IsDevelopment())
 }
 app.MapControllers();
 app.MapRazorPages();
+app.MapGet("/healthz", async (
+    IDbContextFactory<ClassroomsDbContext> factory,
+    CancellationToken cancellationToken) =>
+{
+    await using var context = await factory.CreateDbContextAsync(cancellationToken);
+    return await context.Database.CanConnectAsync(cancellationToken)
+        ? Results.Ok("ok")
+        : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+}).AllowAnonymous();
 
 app.Run();
 
@@ -262,6 +309,24 @@ static async Task UpgradeClassroomDataAsync(IServiceProvider services)
     {
         await context.SaveChangesAsync();
         logger.LogInformation("Classroom reference data upgraded.");
+    }
+}
+
+static void EnsureWritableDirectory(string path, string purpose)
+{
+    try
+    {
+        Directory.CreateDirectory(path);
+        var probe = Path.Combine(path, $".probe-{Guid.NewGuid():N}");
+        File.WriteAllText(probe, "ok");
+        File.Delete(probe);
+    }
+    catch (Exception exception)
+    {
+        throw new InvalidOperationException(
+            $"КРИТИЧЕСКАЯ ОШИБКА: каталог {purpose} '{path}' недоступен для записи. " +
+            "Приложение работает от непривилегированного пользователя UID 1654; " +
+            "проверьте владельца и права тома.", exception);
     }
 }
 

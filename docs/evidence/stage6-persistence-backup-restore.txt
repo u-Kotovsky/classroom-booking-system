@@ -1,0 +1,26 @@
+== Сценарии ==
+Вход администратора: cookie выдана, /api/bookings → 200
+Вход преподавателя и студента: «Мои заявки» → 200, /api/bookings → 403
+Создание пользователя: deploy-172526@edu.local (cfbd50c4-893e-4a53-a31b-c74e5b28db7b)
+Создание аудитории: П-172527 (43b4936d-a764-477a-b85b-9d1f71dead8b)
+Заявка создана и подтверждена: 17b3f8d1-a524-4087-acc9-6885c48a14f9 → Approved
+Конфликт расписания предотвращён: 409 {"title":"Ошибка выполнения операции","status":409,"detail":"SCHEDULE_CONFLICT","errorCode":"SCHEDULE_CONFLICT"}
+== После создания данных ==
+Users=4 Classrooms=5 Bookings=1 Slots=1
+== После restart ==
+Users=4 Classrooms=5 Bookings=1 Slots=1
+Сессия администратора сохранена: 200
+== После пересоздания контейнера ==
+Users=4 Classrooms=5 Bookings=1 Slots=1
+== После пересборки образа ==
+Users=4 Classrooms=5 Bookings=1 Slots=1
+Сессия после пересборки: 200
+== Ключи Data Protection ==
+total 4
+-rw------- 1 app app 1000 Dec 13 14:25 key-530671a3-bcf8-4f01-8fa0-40faf86d2c28.xml
+== Резервная копия: app-2026-12-13-172616.db ==
+== После удаления данных ==
+Users=4 Classrooms=4 Bookings=0 Slots=0
+== После восстановления ==
+Users=4 Classrooms=5 Bookings=1 Slots=1
+Заявка после восстановления: 17b3f8d1-a524-4087-acc9-6885c48a14f9 → Approved

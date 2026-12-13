@@ -11,3 +11,28 @@ jobs:
       - run: dotnet build ClassroomBooking.sln --no-restore
       - run: dotnet format ClassroomBooking.sln --verify-no-changes
       - run: dotnet test ClassroomBooking.sln --no-build
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t classroom-booking:ci .
+      - name: Проверка конфигурации Compose
+        env:
+          ADMIN_PASSWORD: CiOnly_Dummy123!
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
+      - name: Дымовая проверка контейнера
+        run: |
+          cp .env.example .env
+          docker compose up -d
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8080/healthz; then break; fi
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:8080/healthz
+          docker compose ps
+          docker compose logs --no-color classroom-booking
+      - if: always()
+        run: docker compose down -v

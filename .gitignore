@@ -438,3 +438,10 @@ appsettings.Local.json
 
 # Data Protection keys
 keys/
+
+.env
+backups/
+deploy/certs/
+*.db
+*.db-shm
+*.db-wal

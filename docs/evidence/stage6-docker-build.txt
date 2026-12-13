@@ -1,0 +1,86 @@
+ Image classroom-booking:local Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 584B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 1.72kB done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for mcr.microsoft.com/dotnet/aspnet:9.0
+#3 DONE 0.1s
+
+#4 [internal] load metadata for mcr.microsoft.com/dotnet/sdk:9.0
+#4 DONE 0.1s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 278B done
+#5 DONE 0.0s
+
+#6 [build  1/11] FROM mcr.microsoft.com/dotnet/sdk:9.0@sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84
+#6 resolve mcr.microsoft.com/dotnet/sdk:9.0@sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84 0.0s done
+#6 DONE 0.0s
+
+#7 [runtime 1/5] FROM mcr.microsoft.com/dotnet/aspnet:9.0@sha256:22db800f670f4c21327f463df2a0bc8f0947b44f58c13e582ab4ed7e34310f3e
+#7 resolve mcr.microsoft.com/dotnet/aspnet:9.0@sha256:22db800f670f4c21327f463df2a0bc8f0947b44f58c13e582ab4ed7e34310f3e 0.0s done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 9.84kB done
+#8 DONE 0.0s
+
+#9 [runtime 4/5] COPY --from=build /app/publish ./
+#9 CACHED
+
+#10 [runtime 3/5] RUN apt-get update     && apt-get install -y --no-install-recommends curl sqlite3     && rm -rf /var/lib/apt/lists/*
+#10 CACHED
+
+#11 [build  7/11] COPY src/ClassroomBooking.Users/ClassroomBooking.Users.csproj src/ClassroomBooking.Users/
+#11 CACHED
+
+#12 [build  2/11] WORKDIR /src
+#12 CACHED
+
+#13 [build  8/11] COPY src/ClassroomBooking.Contracts/ClassroomBooking.Contracts.csproj src/ClassroomBooking.Contracts/
+#13 CACHED
+
+#14 [build  9/11] RUN dotnet restore src/ClassroomBooking.Api/ClassroomBooking.Api.csproj
+#14 CACHED
+
+#15 [runtime 2/5] WORKDIR /app
+#15 CACHED
+
+#16 [build  6/11] COPY src/ClassroomBooking.Schedule/ClassroomBooking.Schedule.csproj src/ClassroomBooking.Schedule/
+#16 CACHED
+
+#17 [build  4/11] COPY src/ClassroomBooking.Bookings/ClassroomBooking.Bookings.csproj src/ClassroomBooking.Bookings/
+#17 CACHED
+
+#18 [build 10/11] COPY src/ src/
+#18 CACHED
+
+#19 [build 11/11] RUN dotnet publish src/ClassroomBooking.Api/ClassroomBooking.Api.csproj     -c Release -o /app/publish --no-restore /p:UseAppHost=false
+#19 CACHED
+
+#20 [build  5/11] COPY src/ClassroomBooking.Classrooms/ClassroomBooking.Classrooms.csproj src/ClassroomBooking.Classrooms/
+#20 CACHED
+
+#21 [build  3/11] COPY src/ClassroomBooking.Api/ClassroomBooking.Api.csproj src/ClassroomBooking.Api/
+#21 CACHED
+
+#22 [runtime 5/5] RUN mkdir -p /app/data /app/keys && chown -R app:app /app
+#22 CACHED
+
+#23 exporting to image
+#23 exporting layers done
+#23 exporting manifest sha256:4ca6107ff17bb8e12ee1640a6d16722b042e5c5827b9c0fb8b9e540b554d2ecc done
+#23 exporting config sha256:5d595e201691fc3f8918648b23f0d40487895f9213988fd370020fdf29a28f21 done
+#23 exporting attestation manifest sha256:77562392b9b00699c33a1afae54eec974a6b4264066a661e2bb2db878fbe27d9 done
+#23 exporting manifest list sha256:f690608a0958ac8960bc7a37be157b4e98006e19b585ae6ffda12d839fc0f5fc done
+#23 naming to docker.io/library/classroom-booking:local done
+#23 unpacking to docker.io/library/classroom-booking:local done
+#23 DONE 0.0s
+
+#24 resolving provenance for metadata file
+#24 DONE 0.0s
+ Image classroom-booking:local Built 
