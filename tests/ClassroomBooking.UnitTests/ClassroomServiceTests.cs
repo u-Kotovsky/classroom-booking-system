@@ -1,9 +1,9 @@
 using ClassroomBooking.Classrooms;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 
 namespace ClassroomBooking.UnitTests;
@@ -94,11 +94,11 @@ public class ClassroomServiceTests
 
     private sealed class TestDatabase : IAsyncDisposable
     {
-        private readonly SqliteConnection _connection;
+        private readonly string _databaseName;
 
-        private TestDatabase(SqliteConnection connection, ClassroomService service)
+        private TestDatabase(string databaseName, ClassroomService service)
         {
-            _connection = connection;
+            _databaseName = databaseName;
             Service = service;
         }
 
@@ -106,30 +106,27 @@ public class ClassroomServiceTests
 
         public static async Task<TestDatabase> CreateAsync()
         {
-            var connection = new SqliteConnection("DataSource=:memory:");
-            await connection.OpenAsync();
-
+            var databaseName = $"cb_unit_classrooms_{Guid.NewGuid():N}";
+            PostgresTestServer.CreateDatabase(databaseName);
             var options = new DbContextOptionsBuilder<ClassroomsDbContext>()
-                .UseSqlite(connection)
+                .UseNpgsql($"{PostgresTestServer.BaseConnectionString};Database={databaseName}")
                 .Options;
-
             await using (var context = new ClassroomsDbContext(options))
             {
                 await context.Database.MigrateAsync();
             }
-
             var factory = new SharedConnectionFactory(options);
             var service = new ClassroomService(
                 factory,
                 new EmptyScheduleQuery(),
                 NullLogger<ClassroomService>.Instance);
-
-            return new TestDatabase(connection, service);
+            return new TestDatabase(databaseName, service);
         }
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            await _connection.DisposeAsync();
+            PostgresTestServer.DropDatabase(_databaseName);
+            return ValueTask.CompletedTask;
         }
 
         private sealed class SharedConnectionFactory : IDbContextFactory<ClassroomsDbContext>

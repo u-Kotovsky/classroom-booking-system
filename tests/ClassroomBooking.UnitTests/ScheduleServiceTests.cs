@@ -11,7 +11,7 @@ public class ScheduleServiceTests
     [Fact]
     public async Task CheckAvailabilityAsync_WhenNoOverlap_ReturnsAvailable()
     {
-        using var database = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
+        using var database = PostgresTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
         var service = new ScheduleService(database.Factory, NullLogger<ScheduleService>.Instance);
 
         var classroomId = Guid.NewGuid();
@@ -28,7 +28,7 @@ public class ScheduleServiceTests
     [Fact]
     public async Task CheckAvailabilityAsync_WhenEndTimeBeforeStartTime_ReturnsInvalidTimeInterval()
     {
-        using var database = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
+        using var database = PostgresTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
         var service = new ScheduleService(database.Factory, NullLogger<ScheduleService>.Instance);
 
         var classroomId = Guid.NewGuid();
@@ -45,7 +45,7 @@ public class ScheduleServiceTests
     [Fact]
     public async Task CheckAvailabilityAsync_WhenSlotReserved_ReturnsScheduleConflict()
     {
-        using var database = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
+        using var database = PostgresTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
         var service = new ScheduleService(database.Factory, NullLogger<ScheduleService>.Instance);
 
         var classroomId = Guid.NewGuid();
@@ -65,10 +65,10 @@ public class ScheduleServiceTests
     [Fact]
     public async Task ReserveSlotAsync_WhenAdjacentToExistingBooking_Succeeds()
     {
-        using var database = SqliteTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
+        using var database = PostgresTestDatabase<ScheduleDbContext>.Create(options => new ScheduleDbContext(options));
         var service = new ScheduleService(database.Factory, NullLogger<ScheduleService>.Instance);
         var classroomId = Guid.NewGuid();
-        var firstStart = DateTime.UtcNow;
+        var firstStart = ContractTime.ToUtc(DateTime.UtcNow);
         var firstEnd = firstStart.AddHours(1);
 
         await service.ReserveSlotAsync(

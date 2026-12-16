@@ -10,7 +10,7 @@
 - C#
 - ASP.NET Core
 - Entity Framework Core
-- SQLite
+- PostgreSQL 17 (Npgsql, EF Core 9)
 - xUnit
 - Git
 - Markdown
@@ -21,7 +21,7 @@
 
 ### Обязательные (для запуска в Docker)
 - Docker Engine 20.10+
-- Docker Compose v2.0+
+- Docker Compose v2.24+
 
 ### Обязательные (для локальной разработки)
 - [.NET SDK 9.0.200+](https://dotnet.microsoft.com/download/dotnet)
@@ -29,7 +29,7 @@
 
 ### Дополнительные
 - IDE (Visual Studio 2022 17.13+, JetBrains Rider или VS Code)
-- SQLite CLI (для ручного управления базой данных)
+- Docker Desktop (локальная БД и интеграционные тесты)
 
 ---
 
@@ -38,7 +38,9 @@
 | Переменная | Описание | По умолчанию | Обязательность |
 |---|---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | Режим работы (`Development` или `Production`) | `Production` | Да |
-| `ConnectionStrings__ClassroomBooking` | Строка подключения к SQLite | `Data Source=app.db;Default Timeout=30` | Да |
+| `ConnectionStrings__ClassroomBooking` | Строка подключения к PostgreSQL | `Host=localhost;Port=5432;Database=classroom_booking;Username=booking;Password=dev;Timeout=30;Command Timeout=30` | Да |
+| `POSTGRES_PASSWORD` | Пароль PostgreSQL в Compose | — | **Обязательно для Compose** |
+| `POSTGRES_PORT` | Публикуемый порт БД (только 127.0.0.1) | `5432` | Нет |
 | `DataProtection__KeysPath` | Путь к папке с ключами шифрования cookie | `./keys` | Да (в Prod) |
 | `Bootstrap__AdminPassword` | Первоначальный пароль администратора | - | **Обязательно в Prod** |
 | `Organization__TimeZoneId` | Часовой пояс организации (IANA) | `Europe/Moscow` | Нет |
@@ -54,8 +56,15 @@ git clone https://github.com/u-Kotovsky/classroom-booking-system.git
 cd classroom-booking-system
 dotnet restore
 dotnet build
+docker run -d --name cb-dev-pg -p 5432:5432 \
+  -e POSTGRES_USER=booking -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=classroom_booking \
+  postgres:17-alpine
 dotnet run --project src/ClassroomBooking.Api
 ```
+
+Примечание: при запуске прoтив БД из Сοmроѕе задaйтe ConnectionStrings__ClassroomBooking с парοлем из .env.⁢
+Демо-раздел Compose — после docker compose up -d --build добавить: «Пοднимаютcя два кoнтейнepa: db (PostgreSQL, healthcheck pg_isready) и приложение; приложение cтapтуeт пοслe гοтoвнοcти БД и пpимeняeт миграции.⁮»
+Production, шаг 1 → «Задайте надёжные ADMIN_PASSWORD и POSTGRES_PASSWORD в .env (минимум 8 символов)».
 
 Приложение будет доступно по aдресу `http://localhost:5286`. Учeбные пapoли будут coзданы aвтоматически.
 
@@ -113,32 +122,29 @@ docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --bu
 
 | Том | Путь в контейнере | Содержимое |
 |---|---|---|
-| `classroom-booking-db` | `/app/data` | `app.db` |
-| `classroom-booking-keys` | `/app/keys` | ключи Data Protection (cookie переживают перезапуск) |
+| `classroom-booking-pg` | `/var/lib/postgresql/data` (контейнер `db`) | данные PostgreSQL |
+| `classroom-booking-keys` | `/app/keys` (контейнер приложения) | ключи Data Protection |
 
 Данные сохраняются при `restart`, `up -d --force-recreate` и пересборке образа.
 Полное удаление — только `docker compose down -v`.
 
 ### Резервное копирование и восстановление
-
-Копирование `app.db` из работающего контейнера во время записи не даёт согласованной
-копии. Используется штатный Online Backup API SQLite (`.backup`):
+Копирование файлов данных работающего PostgreSQL не даёт согласованной копии.
+Используется `pg_dump -Fc` (онлайн, без остановки):
 
 ```bash
-./deploy/backup.sh                       # backups/app-<дата-время>.db
-./deploy/restore.sh backups/app-<...>.db # остановка, замена файла, запуск
+./deploy/backup.sh                        # backups/app-<дата-время>.dump
+./deploy/restore.sh backups/app-<...>.dump
 ```
 
-Windows (PowerShell), эквивалент резервного копирования:
-
-```powershell
-docker compose exec -T classroom-booking sqlite3 /app/data/app.db ".backup '/app/data/backup.db'"
-docker compose cp classroom-booking:/app/data/backup.db .\backups\app.db
-docker compose exec -T classroom-booking rm -f /app/data/backup.db
+Windows (PowerShell 7):
+```
+./deploy/backup.ps1
+./deploy/restore.ps1 -BackupFile .\backups\app-<дата-время>.dump
 ```
 
-Восстановление останавливает приложение, удаляет `app.db-wal`/`app.db-shm`
-и выставляет владельца файла UID 1654 (пользователь `app` в контейнере).
+Воccтановление aвтoматически oстанавливaeт приложениe,︂ пересоздаёт объекты
+(pg_restore --clean --if-exists) и запускaeт прилoжeние cнοва.⁢
 
 ### Проверка развёртывания
 
@@ -154,7 +160,7 @@ docker compose down -v      # чистые тома
 ### Безопасность контейнера
 
 - Приложение работает от непривилегированного пользователя `app` (UID 1654).
-- Каталоги `/app/data` и `/app/keys` принадлежат этому пользователю; при старте
+- Каталог `/app/keys` принадлежит UID 1654; запись проверяется при старте. Данные БД находятся в отдельном контейнере `db`.
   проверяется возможность записи, иначе — понятная критическая ошибка.
 - В Production без `ADMIN_PASSWORD` запуск невозможен (`${ADMIN_PASSWORD:?}` в Compose
   и проверка в приложении).
@@ -168,7 +174,7 @@ docker compose down -v      # чистые тома
 | Вход не выполняется, cookie не сохраняется | Обращение по HTTP к Production-конфигурации | Заходите через https:// (reverse proxy) или используйте демо-вариант |
 | `КРИТИЧЕСКАЯ ОШИБКА: каталог ... недоступен для записи` | Владелец тома не UID 1654 (bind mount) | `chown -R 1654:1654` на каталоге хоста |
 | `Задайте ADMIN_PASSWORD в .env` | Не заполнен `.env` | Заполните `ADMIN_PASSWORD`, перезапустите |
-| Контейнер `unhealthy` | Миграции не применились или БД недоступна | `docker compose logs classroom-booking` |
+| Контейнер `unhealthy` | Миграции не применились или БД недоступна | `docker compose logs classroom-booking db` |
 
 ### Windows (PowerShell 7 + Docker Desktop, WSL2)
 
@@ -182,7 +188,7 @@ Invoke-RestMethod http://127.0.0.1:8080/healthz
 
 ```powershell
 ./deploy/backup.ps1
-./deploy/restore.ps1 -BackupFile .\backups\app-<дата-время>.db
+./deploy/restore.ps1 -BackupFile .\backups\app-<дата-время>.dump
 ```
 
 Проверка развёртывания и сбор доказательств:
@@ -232,7 +238,8 @@ docker compose start
 |---|---|---|
 | КРИТИЧЕСКАЯ ОШИБКА: Переменная окружения Bootstrap__AdminPassword не задана | В .env не указан пароль или файл не подхвачен. | Заполните ADMIN_PASSWORD в .env и выполните docker compose up -d. |
 | Пароль администратора ... должен быть не короче 8 символов | Задан слишком короткий пароль. | Измените ADMIN_PASSWORD на более длинный и перезапустите. |
-| SQLITE_BUSY | База данных заблокирована другим процессом или исчерпаны таймауты. | Убедитесь, что вы не открыли app.db в стороннем редакторе во время работы контейнера. |
+| 28P01: password authentication failed | Пароль в строке подключения не совпадает с POSTGRES_PASSWORD | Синхронизируйте .env и ConnectionStrings__ClassroomBooking; пароль тома меняется только на пустом томе |
+| STORAGE_BUSY (503) | Исчерпаны повторы при конфликте сериализации/дедлоке (40001/40P01) | Повторите запрос; при частых повторах снизьте параллельность |
 | 401 Unauthorized при запросах к /api/* | Отсутствие cookie-сессии. | API не поддерживает базовую аутентификацию. Выполните вход через веб-интерфейс (/Account/Login) и используйте cookie. |
 | Контейнер постоянно перезапускается (Restarting) | Ошибка конфигурации или отсутствие прав на запись в volumes. | Проверьте логи (docker compose logs -f) и права доступа к директориям Docker. |
 
@@ -345,6 +352,13 @@ Invoke-RestMethod 'http://localhost:5286/api/classrooms?from=2026-12-11T09:00:00
 `POST /api/bookings` требует входа: выполните вход через `/Account/Login`
 и передавайте cookie сессии (`-WebSession`).
 
-Хранение данных — SQLite через EF Core (`app.db` в каталоге запуска).
+- База данных: PostgreSQL в контейнере `db`, том `classroom-booking-pg`.
+- Ключи Data Protection: том `classroom-booking-keys` (`/app/keys`), сессии переживают перезапуск.
+
+Ручная копия без скриптов:
+```bash
+docker compose exec -T db pg_dump -U booking -Fc classroom_booking > backup.dump
+docker compose exec -T db pg_restore -U booking -d classroom_booking --clean --if-exists < backup.dump
+```
 Миграции применяются при старте. Учебные пароли создаются только в Development;
 в Production пароль администратора задаётся переменной окружения `Bootstrap__AdminPassword`.

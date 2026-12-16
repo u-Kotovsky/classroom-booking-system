@@ -3,66 +3,68 @@ using System;
 using ClassroomBooking.Classrooms.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace ClassroomBooking.Classrooms.Data.Migrations
+namespace ClassroomBooking.Classrooms.Migrations
 {
     [DbContext(typeof(ClassroomsDbContext))]
-    [Migration("20261210094814_AddClassroomKeysAndUniqueIndex")]
-    partial class AddClassroomKeysAndUniqueIndex
+    partial class ClassroomsDbContextModelSnapshot : ModelSnapshot
     {
-        /// <inheritdoc />
-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+        protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.4");
+            modelBuilder
+                .HasAnnotation("ProductVersion", "9.0.4")
+                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+
+            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("ClassroomBooking.Classrooms.Data.ClassroomEntity", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Building")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("BuildingKey")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<int>("Capacity")
-                        .HasColumnType("INTEGER");
+                        .HasColumnType("integer");
 
                     b.Property<string>("Equipment")
                         .IsRequired()
                         .HasMaxLength(512)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(512)");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("NameKey")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(64)");
 
                     b.HasKey("Id");
 
@@ -80,7 +82,7 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f"),
                             Building = "Корпус А",
-                            BuildingKey = "Корпус А",
+                            BuildingKey = "КОРПУС А",
                             Capacity = 30,
                             Equipment = "",
                             Name = "А-101",
@@ -92,7 +94,7 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40"),
                             Building = "Корпус А",
-                            BuildingKey = "Корпус А",
+                            BuildingKey = "КОРПУС А",
                             Capacity = 15,
                             Equipment = "",
                             Name = "А-205",
@@ -104,7 +106,7 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c41"),
                             Building = "Корпус Б",
-                            BuildingKey = "Корпус Б",
+                            BuildingKey = "КОРПУС Б",
                             Capacity = 20,
                             Equipment = "",
                             Name = "Б-310",
@@ -116,7 +118,7 @@ namespace ClassroomBooking.Classrooms.Data.Migrations
                         {
                             Id = new Guid("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c42"),
                             Building = "Корпус Б",
-                            BuildingKey = "Корпус Б",
+                            BuildingKey = "КОРПУС Б",
                             Capacity = 25,
                             Equipment = "",
                             Name = "Б-102",

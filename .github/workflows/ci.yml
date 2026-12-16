@@ -11,6 +11,15 @@ jobs:
       - run: dotnet build ClassroomBooking.sln --no-restore
       - run: dotnet format ClassroomBooking.sln --verify-no-changes
       - run: dotnet test ClassroomBooking.sln --no-build
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: booking, POSTGRES_PASSWORD: dev, POSTGRES_DB: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      CLASSROOMBOOKING_TEST_PG: Host=localhost;Port=5432;Username=booking;Password=dev
 
   docker-build:
     runs-on: ubuntu-latest

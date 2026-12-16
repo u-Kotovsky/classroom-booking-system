@@ -1,20 +1,58 @@
-#Requires -Version 7.0
+<#
+    Резервная копия PostgreSQL. Дамп пишется внутри контейнера и копируется
+    наружу через docker compose cp: перенаправление '>' в PowerShell
+    повреждает двоичные данные.
+#>
 [CmdletBinding()]
-param([string]$OutputDirectory = 'backups')
+param(
+    [string]$BackupDirectory = 'backups',
+    [string]$DbService = 'db',
+    [string]$DbUser = 'booking',
+    [string]$DbName = 'classroom_booking'
+)
 
 $ErrorActionPreference = 'Stop'
-New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-$target = Join-Path $OutputDirectory ("app-{0}.db" -f (Get-Date -Format 'yyyy-MM-dd-HHmmss'))
+Set-StrictMode -Version Latest
 
-# Согласованная копия штатным Online Backup API SQLite; остановка не требуется.
-docker compose exec -T classroom-booking sqlite3 /app/data/app.db ".backup '/app/data/backup.db'"
-if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать резервную копию.' }
+function Invoke-Compose {
+    param([string[]]$Arguments, [string]$ErrorMessage)
+    & docker compose @Arguments
+    if ($LASTEXITCODE -ne 0) { throw $ErrorMessage }
+}
 
-$check = docker compose exec -T classroom-booking sqlite3 /app/data/backup.db 'PRAGMA integrity_check;'
-if ($check.Trim() -ne 'ok') { throw "Резервная копия повреждена: $check" }
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
+    New-Item -ItemType Directory -Force -Path $BackupDirectory | Out-Null
 
-docker compose cp classroom-booking:/app/data/backup.db $target
-if ($LASTEXITCODE -ne 0) { throw 'Не удалось скопировать файл из контейнера.' }
-docker compose exec -T classroom-booking rm -f /app/data/backup.db
+    $stamp    = Get-Date -Format 'yyyy-MM-dd-HHmmss'
+    $fileName = "app-$stamp.dump"
+    $hostPath = Join-Path $BackupDirectory $fileName
+    $tempPath = "/tmp/$fileName"
 
-Write-Host "Резервная копия: $target (integrity_check = ok)"
+    Write-Host 'Проверка доступности PostgreSQL...'
+    Invoke-Compose @('exec', '-T', $DbService, 'pg_isready', '-U', $DbUser, '-d', $DbName) `
+        'PostgreSQL недоступен. Выполните docker compose up -d.'
+
+    Write-Host "Создание копии $hostPath ..."
+    Invoke-Compose @('exec', '-T', $DbService, 'pg_dump', '-U', $DbUser, '-d', $DbName,
+        '--format=custom', '--no-owner', '--no-privileges', "--file=$tempPath") `
+        'pg_dump завершился с ошибкой.'
+
+    Invoke-Compose @('cp', "${DbService}:$tempPath", $hostPath) `
+        'Не удалось скопировать файл копии из контейнера.'
+
+    Invoke-Compose @('exec', '-T', $DbService, 'rm', '-f', $tempPath) `
+        'Не удалось удалить временный файл в контейнере.'
+
+    if (-not (Test-Path $hostPath) -or (Get-Item $hostPath).Length -eq 0) {
+        throw 'ОШИБКА: файл копии пуст или отсутствует.'
+    }
+
+    $size = [math]::Round((Get-Item $hostPath).Length / 1KB, 1)
+    Write-Host "Готово: $hostPath ($size КБ)"
+    Write-Host "Восстановление: ./deploy/restore.ps1 -BackupFile $hostPath"
+}
+finally {
+    Pop-Location
+}

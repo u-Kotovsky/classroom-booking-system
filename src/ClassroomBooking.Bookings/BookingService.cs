@@ -2,10 +2,10 @@ using System.Data;
 using System.Data.Common;
 using ClassroomBooking.Bookings.Data;
 using ClassroomBooking.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace ClassroomBooking.Bookings;
 
@@ -145,6 +145,8 @@ public sealed class BookingService : IBookingService
 
         try
         {
+            await LockBookingAsync(context, request.BookingId, CancellationToken.None);
+
             var entity = await FindRequiredAsync(
                 context,
                 request.BookingId,
@@ -171,6 +173,8 @@ public sealed class BookingService : IBookingService
                 throw new ContractOperationException(ErrorCodes.BookingExpired);
             }
 
+            await LockClassroomAsync(context, entity.ClassroomId, CancellationToken.None);
+
             var classroom = await _classroomService.GetClassroomAsync(entity.ClassroomId, CancellationToken.None);
 
             if (classroom is null)
@@ -190,8 +194,6 @@ public sealed class BookingService : IBookingService
                 entity.ClassroomId,
                 entity.StartTime,
                 entity.EndTime);
-
-            await LockBookingAsync(context, request.BookingId, CancellationToken.None);
 
             if (!BookingTransitions.IsAllowed(entity.Status, BookingStatuses.Approved))
             {
@@ -235,6 +237,16 @@ public sealed class BookingService : IBookingService
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01")
+        {
+            _logger.LogWarning(
+                "Booking operation conflict: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                "ApproveBooking",
+                "Rejected",
+                request.BookingId,
+                ErrorCodes.ConcurrencyConflict);
+            throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);
         }
         catch (Exception exception)
         {
@@ -595,12 +607,8 @@ public sealed class BookingService : IBookingService
         var connectionString = probe.Database.GetConnectionString()
             ?? throw new ContractOperationException(ErrorCodes.InternalError);
 
-        var connection = new SqliteConnection(connectionString);
+        var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(CancellationToken.None);
-
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA busy_timeout=30000;";
-        await command.ExecuteNonQueryAsync(CancellationToken.None);
 
         return connection;
     }
@@ -610,7 +618,15 @@ public sealed class BookingService : IBookingService
         Guid bookingId,
         CancellationToken cancellationToken) =>
         context.Database.ExecuteSqlInterpolatedAsync(
-        $"UPDATE Bookings SET Version = Version WHERE Id = {bookingId};",
+        $"SELECT 1 FROM \"Bookings\" WHERE \"Id\" = {bookingId} FOR UPDATE;",
+        cancellationToken);
+
+    private static Task LockClassroomAsync(
+    BookingsDbContext context,
+    Guid classroomId,
+    CancellationToken cancellationToken) =>
+    context.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT 1 FROM \"Classrooms\" WHERE \"Id\" = {classroomId} FOR UPDATE;",
         cancellationToken);
 
     private static async Task UpdateStatusConditionalAsync(
@@ -621,10 +637,15 @@ public sealed class BookingService : IBookingService
         int expectedVersion,
         CancellationToken cancellationToken)
     {
-        var rows = await context.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE Bookings SET Status = {newStatus}, Version = Version + 1 WHERE Id = {bookingId} AND Status = {expectedStatus} AND Version = {expectedVersion};",
-            cancellationToken);
-
+        var rows = await context.Bookings
+            .Where(entity => entity.Id == bookingId
+                && entity.Status == expectedStatus
+                && entity.Version == expectedVersion)
+            .ExecuteUpdateAsync(
+                setter => setter
+                    .SetProperty(x => x.Status, newStatus)
+                    .SetProperty(x => x.Version, x => x.Version + 1),
+                cancellationToken);
         if (rows == 0)
         {
             throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);

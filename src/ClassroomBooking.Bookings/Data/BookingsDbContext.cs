@@ -28,6 +28,6 @@ public sealed class BookingsDbContext : DbContext
 
     public static BookingsDbContext CreateForConnection(DbConnection connection) =>
         new(new DbContextOptionsBuilder<BookingsDbContext>()
-            .UseSqlite(connection)
+            .UseNpgsql(connection)
             .Options);
 }

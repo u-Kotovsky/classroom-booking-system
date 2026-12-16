@@ -15,7 +15,7 @@ public class UserServiceTests
     [Fact]
     public async Task GetUserAsync_WithSeedStudent_ReturnsStudentRole()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var user = await service.GetUserAsync(StudentId);
@@ -27,7 +27,7 @@ public class UserServiceTests
     [Fact]
     public async Task CreateUserAsync_WithUnknownRole_ThrowsInvalidUserRole()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
@@ -39,7 +39,7 @@ public class UserServiceTests
     [Fact]
     public async Task CreateUserAsync_WithExistingEmail_ThrowsInvalidRequest()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
 
         var exception = await Assert.ThrowsAsync<ContractOperationException>(() =>
@@ -51,7 +51,7 @@ public class UserServiceTests
     [Fact]
     public async Task AuthenticateAsync_WithValidPassword_ReturnsUser()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         await SetPasswordAsync(database, "petrov@edu.local", "Test123!");
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         var user = await service.AuthenticateAsync("petrov@edu.local", "Test123!");
@@ -62,7 +62,7 @@ public class UserServiceTests
     [Fact]
     public async Task AuthenticateAsync_WithWrongPassword_ReturnsNull()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         await SetPasswordAsync(database, "petrov@edu.local", "Test123!");
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         var user = await service.AuthenticateAsync("petrov@edu.local", "Wrong123!");
@@ -72,7 +72,7 @@ public class UserServiceTests
     [Fact]
     public async Task AuthenticateAsync_WithUnknownEmail_ReturnsNull()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         var user = await service.AuthenticateAsync("unknown@edu.local", "Test123!");
         Assert.Null(user);
@@ -81,13 +81,13 @@ public class UserServiceTests
     [Fact]
     public async Task CreateUserAsync_WithPassword_AllowsAuthentication()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
         Assert.NotNull(await service.AuthenticateAsync("sidorov@edu.local", "Pass123!"));
     }
 
-    private static async Task SetPasswordAsync(SqliteTestDatabase<UsersDbContext> database, string email, string password)
+    private static async Task SetPasswordAsync(PostgresTestDatabase<UsersDbContext> database, string email, string password)
     {
         await using var context = database.Factory.CreateDbContext();
         var user = await context.Users.FirstAsync(item => item.Email == email);
@@ -98,7 +98,7 @@ public class UserServiceTests
     [Fact]
     public async Task ChangePasswordAsync_WithCorrectCurrentPassword_AllowsNewPassword()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
         var user = await service.AuthenticateAsync("sidorov@edu.local", "Pass123!");
@@ -110,7 +110,7 @@ public class UserServiceTests
     [Fact]
     public async Task ChangePasswordAsync_WithWrongCurrentPassword_ThrowsForbidden()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
         var user = await service.AuthenticateAsync("sidorov@edu.local", "Pass123!");
@@ -122,7 +122,7 @@ public class UserServiceTests
     [Fact]
     public async Task ChangePasswordAsync_WithShortNewPassword_ThrowsInvalidRequest()
     {
-        using var database = SqliteTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
+        using var database = PostgresTestDatabase<UsersDbContext>.Create(options => new UsersDbContext(options));
         var service = new UserService(database.Factory, NullLogger<UserService>.Instance, new PasswordHasher<UserEntity>());
         await service.CreateUserAsync(new CreateUserRequest("Сидоров С.С.", "sidorov@edu.local", UserRoles.Student, "Pass123!"));
         var user = await service.AuthenticateAsync("sidorov@edu.local", "Pass123!");

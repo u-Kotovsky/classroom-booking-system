@@ -36,7 +36,7 @@ public sealed class ClassroomsDbContext : DbContext
                 Name = "А-101",
                 NameKey = "А-101",
                 Building = "Корпус А",
-                BuildingKey = "Корпус А",
+                BuildingKey = "КОРПУС А",
                 Capacity = 30,
                 Type = "Лекционная",
                 Status = ClassroomStatuses.Available
@@ -47,7 +47,7 @@ public sealed class ClassroomsDbContext : DbContext
                 Name = "А-205",
                 NameKey = "А-205",
                 Building = "Корпус А",
-                BuildingKey = "Корпус А",
+                BuildingKey = "КОРПУС А",
                 Capacity = 15,
                 Type = "Семинарная",
                 Status = ClassroomStatuses.Available
@@ -58,7 +58,7 @@ public sealed class ClassroomsDbContext : DbContext
                 Name = "Б-310",
                 NameKey = "Б-310",
                 Building = "Корпус Б",
-                BuildingKey = "Корпус Б",
+                BuildingKey = "КОРПУС Б",
                 Capacity = 20,
                 Type = "Компьютерный класс",
                 Status = ClassroomStatuses.Available
@@ -69,7 +69,7 @@ public sealed class ClassroomsDbContext : DbContext
                 Name = "Б-102",
                 NameKey = "Б-102",
                 Building = "Корпус Б",
-                BuildingKey = "Корпус Б",
+                BuildingKey = "КОРПУС Б",
                 Capacity = 25,
                 Type = "Лабораторная",
                 Status = ClassroomStatuses.Maintenance

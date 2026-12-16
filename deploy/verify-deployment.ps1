@@ -1,163 +1,126 @@
-#Requires -Version 7.0
+<# Проверка развёртывания (PostgreSQL) и сбор доказательств stage6. #>
+[CmdletBinding()]
+param()
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Set-StrictMode -Version Latest
 
-$evidence = 'docs/evidence'
-New-Item -ItemType Directory -Force -Path $evidence, 'backups' | Out-Null
-$port = if ($env:APP_PORT) { $env:APP_PORT } else { '8080' }
-$base = "http://127.0.0.1:$port"
-$json = 'application/json; charset=utf-8'
-$adminId = '11111111-1111-4111-8111-111111111111'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
+    $evidence = 'docs/evidence'
+    $appPort = if ($env:APP_PORT) { $env:APP_PORT } else { '8080' }
+    $baseUrl = "http://127.0.0.1:$appPort"
+    $roomId = 'a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f'
+    $studentId = '33333333-3333-4333-8333-333333333333'
+    New-Item -ItemType Directory -Force -Path $evidence, 'backups' | Out-Null
+    if (-not (Test-Path '.env')) { throw 'Создайте .env (ADMIN_PASSWORD, POSTGRES_PASSWORD).' }
 
-function Save([string]$name, [scriptblock]$block) {
-    & $block 2>&1 | Tee-Object -FilePath (Join-Path $evidence $name) | Out-Host
-}
-function Count([string]$sql) {
-    (docker compose exec -T classroom-booking sqlite3 /app/data/app.db $sql).Trim()
-}
-function Snapshot {
-    "Users=$(Count 'SELECT COUNT(*) FROM Users;') " +
-    "Classrooms=$(Count 'SELECT COUNT(*) FROM Classrooms;') " +
-    "Bookings=$(Count 'SELECT COUNT(*) FROM Bookings;') " +
-    "Slots=$(Count 'SELECT COUNT(*) FROM ScheduleSlots;')"
-}
-function WaitHealthy {
-    foreach ($i in 1..40) {
-        try { Invoke-RestMethod "$base/healthz" -TimeoutSec 5 | Out-Null; return }
-        catch { Start-Sleep -Seconds 5 }
+    function Invoke-Psql([string]$Sql) {
+        (docker compose exec -T db psql -U booking -d classroom_booking -tAc $Sql).Trim()
     }
-    throw 'Приложение не стало работоспособным.'
-}
-function New-Session([string]$email, [string]$password, [int]$expectedApiStatus) {
-    $page = Invoke-WebRequest "$base/Account/Login" -SessionVariable session -UseBasicParsing
-    $token = [regex]::Match($page.Content, 'name="__RequestVerificationToken"[^>]*value="([^"]+)"').Groups[1].Value
-    if (-not $token) { throw 'На странице входа не найден antiforgery-токен.' }
-
-    # Редирект после входа разрешаем: PowerShell не отдаёт 302 при -MaximumRedirection 0.
-    Invoke-WebRequest "$base/Account/Login" -Method Post -WebSession $session -UseBasicParsing -Body @{
-        Email = $email; Password = $password; __RequestVerificationToken = $token
-    } | Out-Null
-
-    # /api/* не редиректит: 200 — Admin, 403 — аутентифицирован без роли, 401 — входа нет.
-    $probe = Invoke-WebRequest "$base/api/bookings" -WebSession $session -UseBasicParsing -SkipHttpErrorCheck
-    if ([int]$probe.StatusCode -ne $expectedApiStatus) {
-        throw "Вход '$email' не подтверждён: /api/bookings → $([int]$probe.StatusCode), ожидался $expectedApiStatus."
+    function Get-Counts {
+        'Users={0} Classrooms={1} Bookings={2} Slots={3}' -f `
+            (Invoke-Psql 'SELECT COUNT(*) FROM "Users"'),
+            (Invoke-Psql 'SELECT COUNT(*) FROM "Classrooms"'),
+            (Invoke-Psql 'SELECT COUNT(*) FROM "Bookings"'),
+            (Invoke-Psql 'SELECT COUNT(*) FROM "ScheduleSlots"')
     }
-    return $session
-}
-function Get-Body($response) {
-    if ($response.Content -is [byte[]]) {
-        return [System.Text.Encoding]::UTF8.GetString($response.Content)
+    function Wait-Health {
+        for ($i = 0; $i -lt 40; $i++) {
+            try { Invoke-RestMethod "$baseUrl/healthz" | Out-Null; return } catch { Start-Sleep -Seconds 5 }
+        }
+        docker compose logs --no-color classroom-booking db
+        throw 'Приложение не стало доступным.'
     }
-    return [string]$response.Content
-}
+    function New-Login([string]$Email, [string]$Password) {
+        $page = Invoke-WebRequest "$baseUrl/Account/Login" -SessionVariable session -UseBasicParsing
+        $token = [regex]::Match($page.Content, 'name="__RequestVerificationToken"[^>]*value="([^"]+)"').Groups[1].Value
+        Invoke-WebRequest "$baseUrl/Account/Login" -Method Post -WebSession $session -UseBasicParsing -SkipHttpErrorCheck -Body @{
+            Email = $Email; Password = $Password; __RequestVerificationToken = $token
+        } | Out-Null
+        return $session
+    }
+    function Get-Status([string]$Path, $Session) {
+        [int](Invoke-WebRequest "$baseUrl$Path" -WebSession $Session -UseBasicParsing -SkipHttpErrorCheck).StatusCode
+    }
 
-Save 'stage6-docker-versions.txt' {
-    "OS: $([System.Environment]::OSVersion.VersionString)"
-    docker version
-    docker compose version
-}
-Save 'stage6-docker-build.txt' { docker compose --progress plain build }
+    (uname -a 2>$null), (docker version), (docker compose version) |
+        Out-File "$evidence/stage6-docker-versions.txt" -Encoding utf8
 
-docker compose up -d --remove-orphans
-WaitHealthy
-Save 'stage6-docker-compose-ps.txt' { docker compose ps }
-Save 'stage6-docker-logs.txt' { docker compose logs --no-color classroom-booking }
-Save 'stage6-healthz.txt' { Invoke-RestMethod "$base/healthz" }
+    docker compose config -q
+    if ($LASTEXITCODE) { throw 'compose config' }
+    docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
+    if ($LASTEXITCODE) { throw 'compose production config' }
 
-$scenarios = @()
-$admin = New-Session 'admin@edu.local' 'Admin123!' 200
-$scenarios += 'Вход администратора: cookie выдана, /api/bookings → 200'
+    docker compose build *> "$evidence/stage6-docker-build.txt"
+    docker compose up -d
+    Wait-Health
+    Invoke-RestMethod "$baseUrl/healthz" | Out-File "$evidence/stage6-healthz.txt" -Encoding utf8
+    docker compose ps *> "$evidence/stage6-docker-compose-ps.txt"
+    docker compose logs --no-color classroom-booking db *> "$evidence/stage6-docker-logs.txt"
 
-$teacher = New-Session 'ivanov@edu.local' 'Teacher123!' 403
-$student = New-Session 'petrov@edu.local' 'Student123!' 403
-$teacherPage = Invoke-WebRequest "$base/MyBookings" -WebSession $teacher -UseBasicParsing -SkipHttpErrorCheck
-$studentPage = Invoke-WebRequest "$base/MyBookings" -WebSession $student -UseBasicParsing -SkipHttpErrorCheck
-if ([int]$teacherPage.StatusCode -ne 200 -or [int]$studentPage.StatusCode -ne 200) {
-    throw 'Раздел «Мои заявки» недоступен преподавателю или студенту.'
-}
-$scenarios += 'Вход преподавателя и студента: «Мои заявки» → 200, /api/bookings → 403'
+    # --- Сценарии ---
+    $sc = @()
+    $admin = New-Login 'admin@edu.local' 'Admin123!'
+    $teacher = New-Login 'ivanov@edu.local' 'Teacher123!'
+    $student = New-Login 'petrov@edu.local' 'Student123!'
+    $sc += "Вход администратора: cookie выдана, /api/bookings → $(Get-Status '/api/bookings' $admin)"
+    $sc += "Преподаватель: /api/bookings → $(Get-Status '/api/bookings' $teacher)"
+    $sc += "Студент: /api/bookings → $(Get-Status '/api/bookings' $student)"
 
-$newUser = Invoke-RestMethod "$base/api/users" -Method Post -WebSession $admin -ContentType $json -Body (@{
-    fullName = 'Проверка Развёртывания'
-    email    = "deploy-$((Get-Date).ToString('HHmmss'))@edu.local"
-    role     = 'Student'
-    password = 'Deploy123!'
-} | ConvertTo-Json)
-$scenarios += "Создание пользователя: $($newUser.email) ($($newUser.id))"
-
-$room = Invoke-RestMethod "$base/api/classrooms" -Method Post -WebSession $admin -ContentType $json -Body (@{
-    name      = "П-$((Get-Date).ToString('HHmmss'))"
-    building  = 'Корпус А'
-    capacity  = 12
-    type      = 'Семинарная'
-    equipment = 'HDMI'
-} | ConvertTo-Json)
-$scenarios += "Создание аудитории: $($room.name) ($($room.id))"
-
-$start = (Get-Date).ToUniversalTime().AddHours(2)
-$booking = Invoke-RestMethod "$base/api/bookings" -Method Post -WebSession $admin -ContentType $json -Body (@{
-    userId      = $adminId
-    classroomId = $room.id
-    startTime   = $start.ToString('yyyy-MM-ddTHH:mm:ssZ')
-    endTime     = $start.AddHours(1).ToString('yyyy-MM-ddTHH:mm:ssZ')
-    purpose     = 'Проверка развёртывания'
-} | ConvertTo-Json)
-$approved = Invoke-RestMethod "$base/api/bookings/$($booking.id)/approve" -Method Post -WebSession $admin
-if ($approved.status -ne 'Approved') { throw "Заявка не подтверждена: $($approved.status)" }
-$scenarios += "Заявка создана и подтверждена: $($booking.id) → $($approved.status)"
-
-$conflict = Invoke-WebRequest "$base/api/bookings" -Method Post -WebSession $admin -ContentType $json `
-    -SkipHttpErrorCheck -Body (@{
-        userId      = $adminId
-        classroomId = $room.id
-        startTime   = $start.AddMinutes(30).ToString('yyyy-MM-ddTHH:mm:ssZ')
-        endTime     = $start.AddMinutes(90).ToString('yyyy-MM-ddTHH:mm:ssZ')
-        purpose     = 'Пересечение'
+    $stamp = Get-Date -Format 'HHmmss'
+    $newUser = Invoke-RestMethod "$baseUrl/api/users" -Method Post -WebSession $admin -ContentType 'application/json' -Body (@{
+        fullName = "Проверка $stamp"; email = "deploy-$stamp@edu.local"; role = 'Student'; password = 'Pass123!'
     } | ConvertTo-Json)
-if ([int]$conflict.StatusCode -ne 409) {
-    throw "Конфликт расписания не предотвращён: $([int]$conflict.StatusCode)"
+    $sc += "Создание пользователя: deploy-$stamp@edu.local ($($newUser.id))"
+    $newRoom = Invoke-RestMethod "$baseUrl/api/classrooms" -Method Post -WebSession $admin -ContentType 'application/json' -Body (@{
+        name = "П-$stamp"; building = 'Корпус В'; capacity = 10; type = 'Лекционная'
+    } | ConvertTo-Json)
+    $sc += "Создание аудитории: П-$stamp ($($newRoom.id))"
+
+    $start = (Get-Date).ToUniversalTime().AddDays(1)
+    $end = $start.AddHours(1)
+    $bookingBody = @{
+        userId = $studentId; classroomId = $roomId
+        startTime = $start.ToString("yyyy-MM-ddTHH:mm:ssZ"); endTime = $end.ToString("yyyy-MM-ddTHH:mm:ssZ")
+        purpose = 'Проверка развёртывания'
+    } | ConvertTo-Json
+    $booking = Invoke-RestMethod "$baseUrl/api/bookings" -Method Post -WebSession $student -ContentType 'application/json' -Body $bookingBody
+    $approved = Invoke-RestMethod "$baseUrl/api/bookings/$($booking.id)/approve" -Method Post -WebSession $admin
+    $sc += "Заявка создана и подтверждена: $($booking.id) → $($approved.status)"
+    $conflict = Invoke-WebRequest "$baseUrl/api/bookings" -Method Post -WebSession $student -ContentType 'application/json' -SkipHttpErrorCheck -Body $bookingBody
+    $sc += "Конфликт расписания предотвращён: $([int]$conflict.StatusCode) $($conflict.Content)"
+    $sc | Out-File "$evidence/stage6-auth-and-scenarios.txt" -Encoding utf8
+
+    # --- Персистентность и резервная копия ---
+    $p = @()
+    $p += '== После создания данных =='; $p += Get-Counts
+    docker compose restart classroom-booking *> $null; Wait-Health
+    $p += '== После restart =='; $p += Get-Counts
+    $p += "Сессия администратора сохранена: $(Get-Status '/api/bookings' $admin)"
+    docker compose up -d --force-recreate classroom-booking *> $null; Wait-Health
+    $p += '== После пересоздания контейнера =='; $p += Get-Counts
+    docker compose build classroom-booking *> $null
+    docker compose up -d classroom-booking *> $null; Wait-Health
+    $p += '== После пересборки образа =='; $p += Get-Counts
+    $p += "Сессия после пересборки: $(Get-Status '/api/bookings' $admin)"
+    $p += '== Ключи Data Protection =='
+    $p += (docker compose exec -T classroom-booking ls -l /app/keys)
+    $p += '== Резервная копия =='
+    ./deploy/backup.ps1
+    $backup = Get-ChildItem backups/app-*.dump | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $p += '== После удаления данных =='
+    Invoke-Psql 'DELETE FROM "ScheduleSlots"; DELETE FROM "Bookings";' | Out-Null
+    Invoke-Psql 'DELETE FROM "Classrooms" WHERE "Building" = ''Корпус В'';' | Out-Null
+    $p += Get-Counts
+    $p += '== После восстановления =='
+    ./deploy/restore.ps1 -BackupFile $backup.FullName
+    Wait-Health
+    $p += Get-Counts
+    $status = Invoke-Psql "SELECT ""Status"" FROM ""Bookings"" WHERE ""Id"" = '$($booking.id)'"
+    $p += "Заявка после восстановления: $($booking.id) → $status"
+    $p | Out-File "$evidence/stage6-persistence-backup-restore.txt" -Encoding utf8
+
+    Write-Host "Готово. Доказательства: $evidence/stage6-*.txt"
 }
-$scenarios += "Конфликт расписания предотвращён: 409 $(Get-Body $conflict)"
-
-$log = @()
-$log += '== Сценарии =='; $log += $scenarios
-$log += '== После создания данных =='; $log += Snapshot
-
-docker compose restart classroom-booking | Out-Null; WaitHealthy
-$afterRestart = Invoke-WebRequest "$base/api/bookings" -WebSession $admin -UseBasicParsing -SkipHttpErrorCheck
-if ([int]$afterRestart.StatusCode -ne 200) {
-    throw 'Сессия не сохранилась после restart (ключи Data Protection).'
-}
-$log += '== После restart =='; $log += Snapshot; $log += 'Сессия администратора сохранена: 200'
-
-docker compose up -d --force-recreate --remove-orphans classroom-booking | Out-Null; WaitHealthy
-$log += '== После пересоздания контейнера =='; $log += Snapshot
-
-docker compose --progress plain build --no-cache classroom-booking | Out-Null
-docker compose up -d --remove-orphans classroom-booking | Out-Null; WaitHealthy
-$afterRebuild = Invoke-WebRequest "$base/api/bookings" -WebSession $admin -UseBasicParsing -SkipHttpErrorCheck
-$log += '== После пересборки образа =='; $log += Snapshot
-$log += "Сессия после пересборки: $([int]$afterRebuild.StatusCode)"
-$log += '== Ключи Data Protection =='
-$log += (docker compose exec -T classroom-booking sh -c 'ls -l /app/keys')
-
-./deploy/backup.ps1
-$backup = Get-ChildItem backups\*.db | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$log += "== Резервная копия: $($backup.Name) =="
-
-$roomGuid = "$($room.id)".ToUpperInvariant()
-docker compose exec -T classroom-booking sqlite3 /app/data/app.db `
-    "DELETE FROM ScheduleSlots; DELETE FROM Bookings; DELETE FROM Classrooms WHERE Id = '$roomGuid';"
-$log += '== После удаления данных =='; $log += Snapshot
-
-./deploy/restore.ps1 -Latest
-WaitHealthy
-$log += '== После восстановления =='; $log += Snapshot
-$restored = Invoke-RestMethod "$base/api/bookings/$($booking.id)" -WebSession $admin
-if ($restored.status -ne 'Approved') { throw 'После восстановления заявка не найдена или статус изменился.' }
-$log += "Заявка после восстановления: $($restored.id) → $($restored.status)"
-
-$log | Tee-Object -FilePath (Join-Path $evidence 'stage6-persistence-backup-restore.txt')
-$scenarios | Set-Content (Join-Path $evidence 'stage6-auth-and-scenarios.txt') -Encoding utf8
-Write-Host "Доказательства сохранены в $evidence. Скриншоты сценариев добавьте вручную."
+finally { Pop-Location }

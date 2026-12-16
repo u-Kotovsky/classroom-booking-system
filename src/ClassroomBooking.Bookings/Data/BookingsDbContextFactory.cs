@@ -8,9 +8,8 @@ public sealed class BookingsDbContextFactory : IDesignTimeDbContextFactory<Booki
     public BookingsDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<BookingsDbContext>()
-            .UseSqlite(
-                "Data Source=app.db",
-                sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Bookings"))
+            .UseNpgsql("Host=localhost;Database=classroom_booking;Username=booking;Password=dev",
+                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Bookings"))
             .Options;
 
         return new BookingsDbContext(options);

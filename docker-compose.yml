@@ -1,28 +1,53 @@
 services:
+  db:
+    image: postgres:17-alpine
+    container_name: classroom-booking-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: classroom_booking
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
+      TZ: ${TIMEZONE:-Europe/Moscow}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking -d classroom_booking"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      app-network:
+        ipv4_address: 172.28.0.30
+
   classroom-booking:
     build:
       context: .
     image: classroom-booking:local
     container_name: classroom-booking-app
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__ClassroomBooking: "Data Source=/app/data/app.db;Default Timeout=30"
+      ConnectionStrings__ClassroomBooking: "Host=db;Port=5432;Database=classroom_booking;Username=booking;Password=${POSTGRES_PASSWORD};Timeout=30;Command Timeout=30"
       DataProtection__KeysPath: /app/keys
       Organization__TimeZoneId: ${TIMEZONE:-Europe/Moscow}
     volumes:
-      - db-data:/app/data
       - keys-data:/app/keys
     networks:
       app-network:
         ipv4_address: 172.28.0.10
 
 volumes:
-  db-data:
-    name: classroom-booking-db
+  pg-data:
+    name: classroom-booking-pg
   keys-data:
     name: classroom-booking-keys
 

@@ -5,41 +5,51 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
 namespace ClassroomBooking.Users.Data.Migrations
 {
     [DbContext(typeof(UsersDbContext))]
-    [Migration("20261201082918_InitialUsers")]
-    partial class InitialUsers
+    [Migration("20261215222058_InitialPostgres")]
+    partial class InitialPostgres
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.4");
+            modelBuilder
+                .HasAnnotation("ProductVersion", "9.0.4")
+                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
+            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("ClassroomBooking.Users.Data.UserEntity", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(128)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("citext");
 
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(128)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(32)
-                        .HasColumnType("TEXT");
+                        .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
 
@@ -54,6 +64,7 @@ namespace ClassroomBooking.Users.Data.Migrations
                             Id = new Guid("11111111-1111-4111-8111-111111111111"),
                             Email = "admin@edu.local",
                             FullName = "Администратор системы",
+                            PasswordHash = "",
                             Role = "Admin"
                         },
                         new
@@ -61,6 +72,7 @@ namespace ClassroomBooking.Users.Data.Migrations
                             Id = new Guid("22222222-2222-4222-8222-222222222222"),
                             Email = "ivanov@edu.local",
                             FullName = "Иванов И.И.",
+                            PasswordHash = "",
                             Role = "Teacher"
                         },
                         new
@@ -68,6 +80,7 @@ namespace ClassroomBooking.Users.Data.Migrations
                             Id = new Guid("33333333-3333-4333-8333-333333333333"),
                             Email = "petrov@edu.local",
                             FullName = "Петров П.П.",
+                            PasswordHash = "",
                             Role = "Student"
                         });
                 });

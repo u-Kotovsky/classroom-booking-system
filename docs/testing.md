@@ -121,8 +121,8 @@ dotnet test
 ### 15.5. Проверки этапа разработки приложения
 
 Модульные тесты (`ClassroomBooking.UnitTests`, 30):
-- `ScheduleServiceTests` — 4; `ClassroomServiceTests` — 7;
-- `UserServiceTests` — 10; `ContractTimeTests` — 3; `OrganizationTimeTests` — 6.
+- `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 6;
+- `UserServiceTests` — 9; `ContractTimeTests` — 3; `OrganizationTimeTests` — 6.
 
 Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 98):
 - `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
@@ -132,7 +132,7 @@ dotnet test
 - `DomainLimitsIntegrationTests` — 8; `WebUiTests` — 15;
 - `DatabaseIntegrityMigrationTests` — 13.
 
-Итог: 128 автоматических тестов.
+Итог: 125 автоматических тестов.
 
 Веб-интерфейс (`WebUiTests`):
 - поиск свободных аудиторий с местным временем организации и валидацией интервала;

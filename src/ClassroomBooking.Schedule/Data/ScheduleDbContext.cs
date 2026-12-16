@@ -20,12 +20,12 @@ public sealed class ScheduleDbContext : DbContext
         slot.HasKey(item => item.Id);
         slot.Property(item => item.Status).HasMaxLength(32).IsRequired();
         slot.Property(item => item.BookingId).IsRequired(false);
-        slot.HasIndex(item => item.BookingId).IsUnique().HasFilter("BookingId IS NOT NULL");
+        slot.HasIndex(item => item.BookingId).IsUnique().HasFilter("\"BookingId\" IS NOT NULL");
         slot.HasIndex(item => new { item.ClassroomId, item.StartTime, item.EndTime });
     }
 
     public static ScheduleDbContext CreateForConnection(DbConnection connection) =>
         new(new DbContextOptionsBuilder<ScheduleDbContext>()
-            .UseSqlite(connection)
+            .UseNpgsql(connection)
             .Options);
 }

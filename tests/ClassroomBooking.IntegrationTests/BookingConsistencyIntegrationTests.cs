@@ -5,9 +5,13 @@ namespace ClassroomBooking.IntegrationTests;
 
 public class BookingConsistencyIntegrationTests
 {
-    private const string FailBookingUpdate =
-        "CREATE TRIGGER IF NOT EXISTS bookings_fail_update BEFORE UPDATE ON Bookings " +
-        "BEGIN SELECT RAISE(ABORT, 'forced failure'); END;";
+    private const string FailBookingUpdate = """
+    CREATE OR REPLACE FUNCTION fail_booking_update() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'forced failure'; END;
+    $$ LANGUAGE plpgsql;
+    CREATE TRIGGER bookings_fail_update BEFORE UPDATE ON "Bookings"
+    FOR EACH ROW EXECUTE FUNCTION fail_booking_update();
+    """;
 
     private static readonly Guid RoomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c3f");
     private static readonly Guid StudentId = Guid.Parse("33333333-3333-4333-8333-333333333333");
@@ -49,7 +53,7 @@ public class BookingConsistencyIntegrationTests
             new ApproveBookingRequest(booking.Id, AdminId));
 
         await context.ExecuteSqlAsync(
-            $"DELETE FROM ScheduleSlots WHERE BookingId = '{booking.Id}'");
+            $"DELETE FROM \"ScheduleSlots\" WHERE \"BookingId\" = '{booking.Id}'");
 
         var cancelled = await context.Bookings.CancelBookingAsync(
             booking.Id,
@@ -75,7 +79,7 @@ public class BookingConsistencyIntegrationTests
             new ApproveBookingRequest(booking.Id, AdminId));
 
         await context.ExecuteSqlAsync(
-            $"DELETE FROM ScheduleSlots WHERE BookingId = '{booking.Id}'");
+            $"DELETE FROM \"ScheduleSlots\" WHERE \"BookingId\" = '{booking.Id}'");
 
         var result = await context.Schedule.ReleaseSlotAsync(
             new ReleaseSlotRequest(booking.Id, RoomId, booking.StartTime, booking.EndTime));
@@ -95,8 +99,8 @@ public class BookingConsistencyIntegrationTests
 
         var otherClassroomId = Guid.Parse("a3f1c8e2-5b7d-4e9a-8f2c-1d6e4a9b0c40"); // А-205
         await context.ExecuteSqlAsync(
-    $"UPDATE Bookings SET ClassroomId = {IntegrationTestContext.DbGuid(otherClassroomId)} " +
-    $"WHERE Id = {IntegrationTestContext.DbGuid(booking.Id)}");
+    $"UPDATE \"Bookings\" SET \"ClassroomId\" = {IntegrationTestContext.DbGuid(otherClassroomId)} " +
+    $"WHERE \"Id\" = {IntegrationTestContext.DbGuid(booking.Id)}");
 
         var cancelled = await context.Bookings.CancelBookingAsync(
             booking.Id,

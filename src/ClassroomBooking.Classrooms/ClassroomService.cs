@@ -1,9 +1,9 @@
 using System.Data;
 using ClassroomBooking.Classrooms.Data;
 using ClassroomBooking.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace ClassroomBooking.Classrooms;
 
@@ -154,8 +154,10 @@ public sealed class ClassroomService : IClassroomService
     }
 
     private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite &&
-        sqlite.SqliteExtendedErrorCode is 1555 or 2067;
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        };
 
     public async Task<ClassroomDto> UpdateClassroomAsync(
         Guid classroomId,
@@ -210,8 +212,6 @@ public sealed class ClassroomService : IClassroomService
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
-        await context.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout=30000;", cancellationToken);
-
         await using var transaction = await context.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
             cancellationToken);
@@ -219,7 +219,7 @@ public sealed class ClassroomService : IClassroomService
         try
         {
             await context.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE Classrooms SET Status = Status WHERE Id = {classroomId};",
+                $"UPDATE \"Classrooms\" SET \"Status\" = \"Status\" WHERE \"Id\" = {classroomId}",
                 cancellationToken);
 
             if (status is ClassroomStatuses.Maintenance or ClassroomStatuses.Unavailable &&
@@ -254,6 +254,16 @@ public sealed class ClassroomService : IClassroomService
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01")
+        {
+            _logger.LogWarning(
+                "Classroom status change conflict: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
+                "SetClassroomStatus",
+                "Rejected",
+                classroomId,
+                ErrorCodes.ConcurrencyConflict);
+            throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);
         }
         catch (Exception exception)
         {

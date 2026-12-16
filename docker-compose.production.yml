@@ -1,4 +1,8 @@
 services:
+  db:
+    # БД доступна только внутри сети Docker; порт на хост не публикуется.
+    ports: !reset []
+
   classroom-booking:
     environment:
       ASPNETCORE_ENVIRONMENT: Production

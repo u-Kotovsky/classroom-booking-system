@@ -6,12 +6,19 @@ namespace ClassroomBooking.Contracts;
 /// </summary>
 public static class ContractTime
 {
-    public static DateTime ToUtc(DateTime value) => value.Kind switch
+    public static DateTime ToUtc(DateTime value)
     {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
+        var utc = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+
+        // Отбрасываем наносекунды, оставляя только микросекунды (1 тик = 100 нс, 1 мкс = 10 тиков).
+        // Это необходимо для полного совпадения с точностью PostgreSQL timestamp.
+        return new DateTime(utc.Ticks - (utc.Ticks % 10), DateTimeKind.Utc);
+    }
 
     public static DateTime? ToUtc(DateTime? value) =>
         value is null ? null : ToUtc(value.Value);

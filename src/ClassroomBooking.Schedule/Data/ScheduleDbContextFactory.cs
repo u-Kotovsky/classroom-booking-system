@@ -8,9 +8,8 @@ public sealed class ScheduleDbContextFactory : IDesignTimeDbContextFactory<Sched
     public ScheduleDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<ScheduleDbContext>()
-            .UseSqlite(
-                "Data Source=app.db",
-                sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Schedule"))
+            .UseNpgsql("Host=localhost;Database=classroom_booking;Username=booking;Password=dev",
+                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Schedule"))
             .Options;
 
         return new ScheduleDbContext(options);

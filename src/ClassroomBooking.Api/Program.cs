@@ -15,8 +15,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -110,19 +110,19 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var connectionString = builder.Configuration.GetConnectionString("ClassroomBooking")
-    ?? "Data Source=app.db;Default Timeout=30";
+    ?? throw new InvalidOperationException("ConnectionStrings:ClassroomBooking не задана.");
 
 builder.Services.AddDbContextFactory<ClassroomsDbContext>(options =>
-    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Classrooms")));
+    options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Classrooms")));
 
 builder.Services.AddDbContextFactory<UsersDbContext>(options =>
-    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Users")));
+    options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Users")));
 
 builder.Services.AddDbContextFactory<ScheduleDbContext>(options =>
-    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Schedule")));
+    options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Schedule")));
 
 builder.Services.AddDbContextFactory<BookingsDbContext>(options =>
-    options.UseSqlite(connectionString, sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Bookings")));
+    options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Bookings")));
 
 builder.Services.AddSingleton<ScheduleService>();
 builder.Services.AddSingleton<IScheduleConflictService>(sp => sp.GetRequiredService<ScheduleService>());
@@ -159,10 +159,6 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 EnsureWritableDirectory(keysPath, "ключей Data Protection");
-var databaseDirectory = Path.GetDirectoryName(
-    Path.GetFullPath(new SqliteConnectionStringBuilder(connectionString).DataSource))
-    ?? app.Environment.ContentRootPath;
-EnsureWritableDirectory(databaseDirectory, "базы данных");
 
 await MigrateAsync<ClassroomsDbContext>(app.Services);
 await MigrateAsync<UsersDbContext>(app.Services);

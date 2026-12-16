@@ -1,41 +1,38 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace ClassroomBooking.UnitTests;
 
-internal sealed class SqliteTestDatabase<TContext> : IDisposable
+internal sealed class PostgresTestDatabase<TContext> : IDisposable
     where TContext : DbContext
 {
-    private readonly SqliteConnection _connection;
+    private readonly string _databaseName;
 
-    private SqliteTestDatabase(SqliteConnection connection, IDbContextFactory<TContext> factory)
+    private PostgresTestDatabase(string databaseName, IDbContextFactory<TContext> factory)
     {
-        _connection = connection;
+        _databaseName = databaseName;
         Factory = factory;
     }
 
     public IDbContextFactory<TContext> Factory { get; }
 
-    public static SqliteTestDatabase<TContext> Create(Func<DbContextOptions<TContext>, TContext> creator)
+    public static PostgresTestDatabase<TContext> Create(Func<DbContextOptions<TContext>, TContext> creator)
     {
-        var connection = new SqliteConnection("DataSource=:memory:");
-        connection.Open();
-
+        var databaseName = $"cb_unit_{Guid.NewGuid():N}";
+        PostgresTestServer.CreateDatabase(databaseName);
         var options = new DbContextOptionsBuilder<TContext>()
-            .UseSqlite(connection)
+            .UseNpgsql($"{PostgresTestServer.BaseConnectionString};Database={databaseName}")
             .Options;
-
         using (var context = creator(options))
         {
             context.Database.Migrate();
         }
-
-        return new SqliteTestDatabase<TContext>(connection, new SharedConnectionFactory(options, creator));
+        return new PostgresTestDatabase<TContext>(databaseName, new SharedConnectionFactory(options, creator));
     }
 
     public void Dispose()
     {
-        _connection.Dispose();
+        PostgresTestServer.DropDatabase(_databaseName);
     }
 
     private sealed class SharedConnectionFactory : IDbContextFactory<TContext>

@@ -2,9 +2,9 @@ using System.Data;
 using System.Data.Common;
 using ClassroomBooking.Contracts;
 using ClassroomBooking.Schedule.Data;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace ClassroomBooking.Schedule;
 
@@ -664,17 +664,29 @@ public sealed class ScheduleService :
 
                 _logger.LogWarning(
                     "Schedule operation retried: {Operation} {Result} Attempt={Attempt} ErrorCode={ErrorCode}",
-                    operationName, "Retried", attempt, "SQLITE_BUSY");
+                    operationName, "Retried", attempt, "SERIALIZATION_FAILURE");
                 await Task.Delay(RetryDelay * attempt, cancellationToken);
             }
         }
     }
 
-    private static bool IsBusy(Exception exception)
+    private static PostgresException? FindPostgresException(Exception? exception)
     {
-        var sqlite = exception as SqliteException ?? (exception as DbUpdateException)?.InnerException as SqliteException;
-        return sqlite is not null && sqlite.SqliteErrorCode is 5 or 6;
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgresException)
+            {
+                return postgresException;
+            }
+        }
+        return null;
     }
+
+    private static bool IsBusy(Exception exception) =>
+        FindPostgresException(exception) is { SqlState: "40001" or "40P01" or "55P03" };
+
+    private static bool IsConstraintViolation(DbUpdateException exception) =>
+        FindPostgresException(exception) is { SqlState: "23505" or "23P01" or "23503" };
 
     private void LogReservationSuccess(ReserveSlotRequest request, Guid slotId, string mode)
     {
@@ -715,7 +727,4 @@ public sealed class ScheduleService :
             request.EndTime,
             errorCode);
     }
-
-    private static bool IsConstraintViolation(DbUpdateException exception) =>
-        exception.InnerException is SqliteException { SqliteErrorCode: 19 };
 }

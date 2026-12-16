@@ -8,9 +8,8 @@ public sealed class UsersDbContextFactory : IDesignTimeDbContextFactory<UsersDbC
     public UsersDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<UsersDbContext>()
-            .UseSqlite(
-                "Data Source=app.db",
-                sqlite => sqlite.MigrationsHistoryTable("__EFMigrationsHistory_Users"))
+            .UseNpgsql("Host=localhost;Database=classroom_booking;Username=booking;Password=dev",
+                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory_Users"))
             .Options;
 
         return new UsersDbContext(options);
