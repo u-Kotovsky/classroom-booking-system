@@ -1,40 +1,61 @@
 name: CI
+
 on: [push, pull_request]
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: 9.0.x }
-      - run: dotnet restore ClassroomBooking.sln
-      - run: dotnet build ClassroomBooking.sln --no-restore
-      - run: dotnet format ClassroomBooking.sln --verify-no-changes
-      - run: dotnet test ClassroomBooking.sln --no-build
+
     services:
       postgres:
         image: postgres:17-alpine
-        env: { POSTGRES_USER: booking, POSTGRES_PASSWORD: dev, POSTGRES_DB: postgres }
-        ports: ['5432:5432']
+        env:
+          POSTGRES_USER: booking
+          POSTGRES_PASSWORD: dev
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
         options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+          --health-cmd "pg_isready -h 127.0.0.1 -U booking -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+          --health-start-period 10s
+
     env:
       CLASSROOMBOOKING_TEST_PG: Host=localhost;Port=5432;Username=booking;Password=dev
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - run: dotnet restore ClassroomBooking.sln
+      - run: dotnet build ClassroomBooking.sln --no-restore
+      - run: dotnet format ClassroomBooking.sln --verify-no-changes
+
+      - name: Проверка доступности PostgreSQL
+        run: pg_isready -h 127.0.0.1 -U booking -d postgres
+
+      - run: dotnet test ClassroomBooking.sln --no-build
 
   docker-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - run: docker build -t classroom-booking:ci .
+
       - name: Проверка конфигурации Compose
-        env:
-          ADMIN_PASSWORD: CiOnly_Dummy123!
-        run: |
-          docker compose config -q
-          docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
-      - name: Дымовая проверка контейнера
         run: |
           cp .env.example .env
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
+
+      - name: Дымовая проверка контейнера
+        run: |
           docker compose up -d
           for i in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:8080/healthz; then break; fi
@@ -42,6 +63,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8080/healthz
           docker compose ps
-          docker compose logs --no-color classroom-booking
+          docker compose logs --no-color classroom-booking db
+
       - if: always()
         run: docker compose down -v
