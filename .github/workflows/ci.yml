@@ -8,7 +8,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: booking
           POSTGRES_PASSWORD: dev
@@ -43,14 +43,18 @@ jobs:
 
   docker-build:
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@v4
+
+      - name: Подготовить .env для Compose
+        run: cp .env.example .env
 
       - run: docker build -t classroom-booking:ci .
 
       - name: Проверка конфигурации Compose
         run: |
-          cp .env.example .env
           docker compose config -q
           docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
 
@@ -65,5 +69,8 @@ jobs:
           docker compose ps
           docker compose logs --no-color classroom-booking db
 
-      - if: always()
-        run: docker compose down -v
+      - name: Очистка
+        if: always()
+        env:
+          POSTGRES_PASSWORD: ci-cleanup-dummy
+        run: docker compose down -v --remove-orphans
