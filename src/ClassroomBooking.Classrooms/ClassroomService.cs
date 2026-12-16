@@ -202,6 +202,7 @@ public sealed class ClassroomService : IClassroomService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
         if (!ClassroomStatuses.IsValid(status))
         {
             _logger.LogWarning(
@@ -211,19 +212,19 @@ public sealed class ClassroomService : IClassroomService
         }
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-
         await using var transaction = await context.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
-            cancellationToken);
-
+            CancellationToken.None);
         try
         {
+            // Блокируем строку аудитории (FOR UPDATE), чтобы смена состояния
+            // сериализовалась с подтверждением бронирования (ADR-004).
             await context.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE \"Classrooms\" SET \"Status\" = \"Status\" WHERE \"Id\" = {classroomId}",
-                cancellationToken);
+                $"SELECT 1 FROM \"Classrooms\" WHERE \"Id\" = {classroomId} FOR UPDATE",
+                CancellationToken.None);
 
             if (status is ClassroomStatuses.Maintenance or ClassroomStatuses.Unavailable &&
-                await _scheduleQueryService.HasActiveSlotsAsync(classroomId, DateTime.UtcNow, cancellationToken))
+                await _scheduleQueryService.HasActiveSlotsAsync(classroomId, DateTime.UtcNow, CancellationToken.None))
             {
                 _logger.LogWarning(
                     "Classroom status rejected: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
@@ -231,20 +232,14 @@ public sealed class ClassroomService : IClassroomService
                 throw new ContractOperationException(ErrorCodes.ClassroomUnavailable);
             }
 
-            var entity = await FindRequiredAsync(context, classroomId, "SetClassroomStatus", cancellationToken);
-
+            var entity = await FindRequiredAsync(context, classroomId, "SetClassroomStatus", CancellationToken.None);
             entity.Status = status;
-
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await context.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
 
             _logger.LogInformation(
                 "Classroom status changed: {Operation} {Result} ClassroomId={ClassroomId} Status={Status}",
-                "SetClassroomStatus",
-                "Success",
-                classroomId,
-                status);
-
+                "SetClassroomStatus", "Success", classroomId, status);
             return entity.ToDto();
         }
         catch (ContractOperationException)
@@ -259,10 +254,7 @@ public sealed class ClassroomService : IClassroomService
         {
             _logger.LogWarning(
                 "Classroom status change conflict: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
-                "SetClassroomStatus",
-                "Rejected",
-                classroomId,
-                ErrorCodes.ConcurrencyConflict);
+                "SetClassroomStatus", "Rejected", classroomId, ErrorCodes.ConcurrencyConflict);
             throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);
         }
         catch (Exception exception)
@@ -270,11 +262,7 @@ public sealed class ClassroomService : IClassroomService
             _logger.LogError(
                 exception,
                 "Classroom status change failed: {Operation} {Result} ClassroomId={ClassroomId} ErrorCode={ErrorCode}",
-                "SetClassroomStatus",
-                "Failed",
-                classroomId,
-                ErrorCodes.InternalError);
-
+                "SetClassroomStatus", "Failed", classroomId, ErrorCodes.InternalError);
             throw new ContractOperationException(ErrorCodes.InternalError);
         }
     }

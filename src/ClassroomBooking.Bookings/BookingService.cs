@@ -18,6 +18,7 @@ public sealed class BookingService : IBookingService
     private readonly IClassroomService _classroomService;
     private readonly IUserService _userService;
     private readonly ILogger<BookingService> _logger;
+    private string? _connectionString;
 
     public BookingService(
         IDbContextFactory<BookingsDbContext> contextFactory,
@@ -326,6 +327,13 @@ public sealed class BookingService : IBookingService
         {
             throw;
         }
+        catch (Exception exception) when (IsSerializationFailure(exception))
+        {
+            _logger.LogWarning(
+                "Booking operation conflict: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                "RejectBooking", "Rejected", request.BookingId, ErrorCodes.ConcurrencyConflict);
+            throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);
+        }
         catch (Exception exception)
         {
             _logger.LogError(
@@ -455,6 +463,13 @@ public sealed class BookingService : IBookingService
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception exception) when (IsSerializationFailure(exception))
+        {
+            _logger.LogWarning(
+                "Booking operation conflict: {Operation} {Result} BookingId={BookingId} ErrorCode={ErrorCode}",
+                "CancelBooking", "Rejected", bookingId, ErrorCodes.ConcurrencyConflict);
+            throw new ContractOperationException(ErrorCodes.ConcurrencyConflict);
         }
         catch (Exception exception)
         {
@@ -602,14 +617,15 @@ public sealed class BookingService : IBookingService
 
     private async Task<DbConnection> OpenSharedConnectionAsync()
     {
-        await using var probe = await _contextFactory.CreateDbContextAsync();
+        if (_connectionString is null)
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            _connectionString = context.Database.GetConnectionString()
+                ?? throw new ContractOperationException(ErrorCodes.InternalError);
+        }
 
-        var connectionString = probe.Database.GetConnectionString()
-            ?? throw new ContractOperationException(ErrorCodes.InternalError);
-
-        var connection = new NpgsqlConnection(connectionString);
+        var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(CancellationToken.None);
-
         return connection;
     }
 
@@ -622,12 +638,25 @@ public sealed class BookingService : IBookingService
         cancellationToken);
 
     private static Task LockClassroomAsync(
-    BookingsDbContext context,
-    Guid classroomId,
-    CancellationToken cancellationToken) =>
-    context.Database.ExecuteSqlInterpolatedAsync(
+        BookingsDbContext context,
+        Guid classroomId,
+        CancellationToken cancellationToken) =>
+        context.Database.ExecuteSqlInterpolatedAsync(
         $"SELECT 1 FROM \"Classrooms\" WHERE \"Id\" = {classroomId} FOR UPDATE;",
         cancellationToken);
+
+    private static bool IsSerializationFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException { SqlState: "40001" or "40P01" })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static async Task UpdateStatusConditionalAsync(
         BookingsDbContext context,

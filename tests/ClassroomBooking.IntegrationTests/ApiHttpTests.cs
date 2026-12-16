@@ -223,17 +223,18 @@ public class ApiHttpTests
     [Fact]
     public async Task DataPersists_AcrossApplicationRestart()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"cb-persist-{Guid.NewGuid():N}.db");
+        var databaseName = $"cb_persist_{Guid.NewGuid():N}";
+        PostgresTestServer.CreateDatabase(databaseName);
         try
         {
             BookingDto booking;
-            using (var factory = new ApiTestFactory(dbPath))
+            using (var factory = new ApiTestFactory(databaseName))
             {
                 var client = factory.CreateClient();
                 booking = await CreateBookingAsync(client);
             }
-            // Второй запуск с тем же файлом БД
-            using (var factory = new ApiTestFactory(dbPath))
+
+            using (var factory = new ApiTestFactory(databaseName))
             {
                 var client = factory.CreateClient();
                 var response = await client.GetAsync($"/api/bookings/{booking.Id}");
@@ -244,8 +245,7 @@ public class ApiHttpTests
         }
         finally
         {
-            foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" })
-                if (File.Exists(dbPath + suffix)) File.Delete(dbPath + suffix);
+            PostgresTestServer.DropDatabase(databaseName);
         }
     }
 }

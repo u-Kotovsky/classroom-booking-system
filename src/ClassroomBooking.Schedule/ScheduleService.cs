@@ -250,10 +250,15 @@ public sealed class ScheduleService :
         {
             await context.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (IsConstraintViolation(exception))
+        catch (DbUpdateException exception) when (FindPostgresException(exception)
+            is { SqlState: "23505" or "23P01" or "23503" })
         {
-            LogReservationRejection(request, ErrorCodes.SlotAlreadyReserved);
-            throw new ContractOperationException(ErrorCodes.SlotAlreadyReserved);
+            var pg = FindPostgresException(exception)!;
+            var errorCode = pg.SqlState == "23503"
+                ? MapForeignKeyError(pg)
+                : ErrorCodes.SlotAlreadyReserved;
+            LogReservationRejection(request, errorCode);
+            throw new ContractOperationException(errorCode);
         }
     }
 
@@ -490,8 +495,8 @@ public sealed class ScheduleService :
     }
 
     private async Task<ScheduleSlotDto> BlockCoreAsync(
-    BlockSlotRequest request,
-    CancellationToken cancellationToken)
+        BlockSlotRequest request,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -541,10 +546,15 @@ public sealed class ScheduleService :
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (FindPostgresException(exception)
+            is { SqlState: "23505" or "23P01" or "23503" })
         {
-            LogBlockRejection(request, ErrorCodes.ScheduleConflict);
-            throw new ContractOperationException(ErrorCodes.ScheduleConflict);
+            var pg = FindPostgresException(exception)!;
+            var errorCode = pg.SqlState == "23503"
+                ? MapForeignKeyError(pg)
+                : ErrorCodes.ScheduleConflict;
+            LogBlockRejection(request, errorCode);
+            throw new ContractOperationException(errorCode);
         }
 
         _logger.LogInformation(
@@ -685,8 +695,13 @@ public sealed class ScheduleService :
     private static bool IsBusy(Exception exception) =>
         FindPostgresException(exception) is { SqlState: "40001" or "40P01" or "55P03" };
 
-    private static bool IsConstraintViolation(DbUpdateException exception) =>
-        FindPostgresException(exception) is { SqlState: "23505" or "23P01" or "23503" };
+    private static string MapForeignKeyError(PostgresException exception) =>
+    exception.ConstraintName switch
+    {
+        "FK_ScheduleSlots_Classrooms" => ErrorCodes.ClassroomNotFound,
+        "FK_ScheduleSlots_Bookings" => ErrorCodes.BookingNotFound,
+        _ => ErrorCodes.InternalError
+    };
 
     private void LogReservationSuccess(ReserveSlotRequest request, Guid slotId, string mode)
     {

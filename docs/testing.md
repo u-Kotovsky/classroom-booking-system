@@ -124,7 +124,7 @@ dotnet test
 - `ScheduleServiceTests` — 3; `ClassroomServiceTests` — 6;
 - `UserServiceTests` — 9; `ContractTimeTests` — 3; `OrganizationTimeTests` — 6.
 
-Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 98):
+Интеграционные тесты (`ClassroomBooking.IntegrationTests`, 95):
 - `BookingScheduleIntegrationTests` — 4; `BookingRulesIntegrationTests` — 12;
 - `BookingConsistencyIntegrationTests` — 12; `BookingConcurrencyIntegrationTests` — 5;
 - `ApiHttpTests` — 15; `CookieAuthHttpTests` — 6;
